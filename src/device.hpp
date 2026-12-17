@@ -2,15 +2,35 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+
 namespace nano {
 using Vec = std::vector<float>;
+
+// One matrix-vector product for a batched launch. `x` must stay alive and
+// unchanged for the duration of the call.
+struct GemvJob {
+  const void* w;       // BF16 rows x cols, or packed E2M1 when expert
+  const float* scale;  // nullptr for pre-scaled dense weights
+  const float* x;      // cols floats
+  size_t rows;
+  size_t cols;
+  bool expert = false;
+};
+
 struct Device {
   struct Storage;
   std::unique_ptr<Storage> buffers;
   Device();
   ~Device();
-  Vec dense(const void* bf, const float* scale, int rows, const Vec& x);
-  Vec expert(const void* packed, const void* scale, int rows, const Vec& x);
+  // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
+  // copied once into a device slab and reused until the slab is full.
+  Vec dense(const void* bf, const float* scale, size_t rows, const Vec& x);
+  Vec expert(const void* packed, const void* scale, size_t rows, const Vec& x);
+  // All jobs in one launch and one device-to-host copy. Results are returned in
+  // job order; each is bit-identical to the corresponding single call because
+  // every dot product keeps its thread-per-element accumulation order.
+  std::vector<Vec> gemv(const std::vector<GemvJob>& jobs);
   size_t resident() const;
+  size_t expert_cached_bytes() const;
 };
 }  // namespace nano

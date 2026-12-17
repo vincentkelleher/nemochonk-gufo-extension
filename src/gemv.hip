@@ -1,5 +1,8 @@
 #include <hip/hip_runtime.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <gufo/ext/host_budget.hpp>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -12,8 +15,23 @@ void check(hipError_t e) {
 }
 struct Buffer {
   void* p = nullptr;
-  explicit Buffer(size_t n) { check(hipMalloc(&p, n)); }
+  Buffer() = default;
+  explicit Buffer(size_t n) {
+    if (n)
+      check(hipMalloc(&p, n));
+  }
   Buffer(const Buffer&) = delete;
+  Buffer& operator=(const Buffer&) = delete;
+  Buffer(Buffer&& o) noexcept : p(o.p) { o.p = nullptr; }
+  Buffer& operator=(Buffer&& o) noexcept {
+    if (this != &o) {
+      if (p)
+        (void)hipFree(p);
+      p = o.p;
+      o.p = nullptr;
+    }
+    return *this;
+  }
   ~Buffer() {
     if (p)
       (void)hipFree(p);
@@ -32,7 +50,7 @@ __device__ float e2m1(unsigned code) {
   const float lut[8] = {0, .5f, 1, 1.5f, 2, 3, 4, 6};
   return (code & 8 ? -1.f : 1.f) * lut[code & 7];
 }
-// Materialize rounded operands once for non-expert projections only.
+// Materialize rounded E4M3 operands once for non-expert projections.
 __global__ void scale_weights(uint16_t* w, const float* scale, int n) {
   int i = blockDim.x * blockIdx.x + threadIdx.x;
   if (i < n) {
@@ -41,21 +59,23 @@ __global__ void scale_weights(uint16_t* w, const float* scale, int n) {
     w[i] = uint16_t(__float_as_uint(s == 0 ? 0 : e4m3(v / s) * s) >> 16);
   }
 }
+// One dot product for `row`. Thread t sums elements t, t+128, ... then a tree
+// reduction, so single and batched launches give bit-identical results.
 template<bool expert>
-__global__ void mv(const void* w, const uint8_t* scale, const float* x,
-                   float* y, int cols) {
-  int row = blockIdx.x, t = threadIdx.x;
+__device__ void rowdot(const void* w, const uint8_t* scale, const float* x,
+                       int row, int cols, float* y) {
+  const int t = threadIdx.x;
   float sum = 0;
   if constexpr (expert) {
     for (int i = t; i < cols / 2; i += 128) {
-      int k = row * (cols / 2) + i;
-      unsigned q = static_cast<const uint8_t*>(w)[k];
-      float s = __uint_as_float(unsigned(scale[k / 16]) << 23);
+      const int k = row * (cols / 2) + i;
+      const unsigned q = static_cast<const uint8_t*>(w)[k];
+      const float s = __uint_as_float(unsigned(scale[k / 16]) << 23);
       sum += s * (e2m1(q) * x[2 * i] + e2m1(q >> 4) * x[2 * i + 1]);
     }
   } else {
     for (int i = t; i < cols; i += 128) {
-      float val = __uint_as_float(
+      const float val = __uint_as_float(
           unsigned(static_cast<const uint16_t*>(w)[row * cols + i]) << 16);
       sum += val * x[i];
     }
@@ -71,32 +91,99 @@ __global__ void mv(const void* w, const uint8_t* scale, const float* x,
   if (t == 0)
     y[row] = partial[0];
 }
+template<bool expert>
+__global__ void mv(const void* w, const uint8_t* scale, const float* x,
+                   float* y, int cols) {
+  rowdot<expert>(w, scale, x, blockIdx.x, cols, y);
+}
+// Fused batch: blockIdx.x selects a (job, row) pair through a prefix-sum table,
+// so one launch covers every projection of an engine phase. Each job's inputs
+// are already staged in one device buffer.
+__global__ void mvBatch(const void* const* ws, const uint8_t* const* scales,
+                        const float* const* xs, float* const* ys,
+                        const int* cols, const int* offs, const int* experts,
+                        int jobs) {
+  int job = 0;
+  while (job + 1 < jobs && blockIdx.x >= offs[job + 1])
+    job++;
+  const int row = blockIdx.x - offs[job];
+  if (experts[job])
+    rowdot<true>(ws[job], scales[job], xs[job], row, cols[job], ys[job]);
+  else
+    rowdot<false>(ws[job], scales[job], xs[job], row, cols[job], ys[job]);
+}
 }  // namespace
 struct Device::Storage {
-  Buffer x{12288 * 4}, y{262144 * 4}, packed{4096 * 384},
-      scales{12288 * 96 * 4};
+  Buffer x{12288 * 4}, y{262144 * 4}, scales{12288 * 96 * 4};
   std::unordered_map<const void*, Buffer> dense;
   size_t bytes = 0;
+  // Expert weights copied once into a slab and reused; data precedes scales.
+  struct Slot {
+    size_t off;
+  };
+  Buffer slab;
+  size_t slab_capacity = 0, slab_used = 0;
+  std::unordered_map<const void*, Slot> experts;
+
   template<bool expert>
-  Vec run(const void* w, int rows, const Vec& v) {
-    if (v.size() > 12288 || rows > 262144 || rows <= 0)
+  Vec run(const void* w, const uint8_t* scale, size_t rows, const Vec& v) {
+    if (v.size() > 12288 || rows > 262144 || rows == 0)
       throw std::invalid_argument("invalid projection");
     x.upload(v.data(), v.size() * 4);
-    mv<expert><<<rows, 128>>>(w, static_cast<uint8_t*>(scales.p),
-                              static_cast<float*>(x.p),
-                              static_cast<float*>(y.p), int(v.size()));
+    mv<expert><<<unsigned(rows), 128>>>(w, scale, static_cast<float*>(x.p),
+                                        static_cast<float*>(y.p),
+                                        int(v.size()));
     check(hipGetLastError());
     Vec out(rows);
     check(hipMemcpy(out.data(), y.p, rows * 4, hipMemcpyDeviceToHost));
     return out;
   }
+  // Copies an expert matrix into the slab the first time it is used, or into
+  // throwaway buffers when the slab is full. Returns its device data address.
+  const void* stage_expert(const void* w, const void* scale, size_t data_bytes,
+                           std::vector<Buffer>& keep) {
+    auto it = experts.find(w);
+    if (it == experts.end() && slab.p &&
+        slab_used + data_bytes + data_bytes / 16 <= slab_capacity) {
+      const size_t need = data_bytes + data_bytes / 16;
+      auto* base = static_cast<std::byte*>(slab.p) + slab_used;
+      check(hipMemcpy(base, w, data_bytes, hipMemcpyHostToDevice));
+      check(hipMemcpy(base + data_bytes, scale, need - data_bytes,
+                      hipMemcpyHostToDevice));
+      it = experts.emplace(w, Slot{slab_used}).first;
+      slab_used += need;
+    }
+    if (it != experts.end())
+      return static_cast<std::byte*>(slab.p) + it->second.off;
+    keep.emplace_back(data_bytes + data_bytes / 16);
+    keep.back().upload(w, data_bytes);
+    check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes, scale,
+                    data_bytes / 16, hipMemcpyHostToDevice));
+    return keep.back().p;
+  }
 };
-Device::Device() : buffers(std::make_unique<Storage>()) {}
+Device::Device() : buffers(std::make_unique<Storage>()) {
+  // Reserve a device slab for packed expert weights: as much of the 44.6 GiB
+  // payload as the host can spare, leaving room for host state and staging.
+  size_t avail = 0;
+  try {
+    avail = gufo::ext::HostAvailableBytes();
+  } catch (...) {
+  }
+  auto& b = *buffers;
+  const size_t wanted = avail > (18ULL << 30) ? avail - (14ULL << 30) : 0;
+  b.slab_capacity = std::min<size_t>(wanted, 40ULL << 30);
+  if (b.slab_capacity)
+    b.slab = Buffer(b.slab_capacity);
+}
 Device::~Device() = default;
 size_t Device::resident() const {
-  return buffers->bytes;
+  return buffers->bytes + buffers->slab_used;
 }
-Vec Device::dense(const void* w, const float* s, int rows, const Vec& x) {
+size_t Device::expert_cached_bytes() const {
+  return buffers->slab_used;
+}
+Vec Device::dense(const void* w, const float* s, size_t rows, const Vec& x) {
   auto& b = *buffers;
   size_t n = x.size() * rows;
   if (s && (n % 32 || n > 12288 * 3072))
@@ -107,7 +194,7 @@ Vec Device::dense(const void* w, const float* s, int rows, const Vec& x) {
       it->second.upload(w, n * 2);
       if (s) {
         b.scales.upload(s, n / 32 * 4);
-        scale_weights<<<(n + 255) / 256, 256>>>(
+        scale_weights<<<unsigned((n + 255) / 256), 256>>>(
             static_cast<uint16_t*>(it->second.p),
             static_cast<float*>(b.scales.p), int(n));
         check(hipGetLastError());
@@ -118,15 +205,108 @@ Vec Device::dense(const void* w, const float* s, int rows, const Vec& x) {
       throw;
     }
   }
-  return b.run<false>(it->second.p, rows, x);
+  return b.run<false>(it->second.p, nullptr, rows, x);
 }
-Vec Device::expert(const void* w, const void* scale, int rows, const Vec& x) {
+Vec Device::expert(const void* w, const void* scale, size_t rows,
+                   const Vec& x) {
   auto& b = *buffers;
-  size_t n = rows * x.size();
-  if (x.size() % 32 || n > 4096 * 768)
+  const size_t n = rows * x.size();
+  if (x.size() % 32 || n > 4096 * 768 || n % 32)
     throw std::invalid_argument("invalid packed matrix");
-  b.packed.upload(w, n / 2);
-  b.scales.upload(scale, n / 32);
-  return b.run<true>(b.packed.p, rows, x);
+  const size_t data_bytes = n / 2;
+  std::vector<Buffer> keep;
+  const auto* dev =
+      static_cast<const std::byte*>(b.stage_expert(w, scale, data_bytes, keep));
+  return b.run<true>(dev, reinterpret_cast<const uint8_t*>(dev) + data_bytes,
+                     rows, x);
+}
+std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
+  std::vector<Vec> out(jobs.size());
+  if (jobs.empty())
+    return out;
+  auto& b = *buffers;
+  size_t total_rows = 0, total_in = 0;
+  for (auto& j : jobs) {
+    total_rows += j.rows;
+    total_in += j.cols;
+  }
+  // One buffer for every job's input, one for every job's output.
+  Buffer in_dev(total_in * 4), out_dev(total_rows * 4);
+  std::vector<const void*> hw, hs, hx, hy;
+  std::vector<int> hcols, hoffs, hexperts;
+  std::vector<Buffer> keep;
+  size_t in_off = 0, out_off = 0;
+  for (auto& j : jobs) {
+    check(hipMemcpy(static_cast<std::byte*>(in_dev.p) + in_off * 4, j.x,
+                    j.cols * 4, hipMemcpyHostToDevice));
+    const void* w = nullptr;
+    const void* sc = nullptr;
+    if (j.expert) {
+      const size_t data_bytes = j.rows * j.cols / 2;
+      const auto* base = static_cast<const std::byte*>(
+          b.stage_expert(j.w, j.scale, data_bytes, keep));
+      w = base;
+      sc = base + data_bytes;
+    } else {
+      auto it = b.dense.find(j.w);
+      if (it == b.dense.end()) {
+        const size_t n = j.rows * j.cols;
+        auto [e, ok] = b.dense.try_emplace(j.w, 2 * n);
+        e->second.upload(j.w, n * 2);
+        // Dense weights that carry a quantize scale are rounded to E4M3 once,
+        // exactly as dense() does. Each matrix needs its own scale buffer: one
+        // shared buffer cannot hold several matrices' scales during a batch.
+        if (j.scale) {
+          Buffer gscale(n / 32 * 4);
+          gscale.upload(j.scale, n / 32 * 4);
+          scale_weights<<<unsigned((n + 255) / 256), 256>>>(
+              static_cast<uint16_t*>(e->second.p),
+              static_cast<float*>(gscale.p), int(n));
+          check(hipGetLastError());
+          keep.push_back(std::move(gscale));
+        }
+        b.bytes += 2 * n;
+        it = e;
+      }
+      w = it->second.p;
+    }
+    hw.push_back(w);
+    hs.push_back(sc);
+    hx.push_back(static_cast<std::byte*>(in_dev.p) + in_off * 4);
+    hy.push_back(static_cast<std::byte*>(out_dev.p) + out_off * 4);
+    hcols.push_back(int(j.cols));
+    hoffs.push_back(int(out_off));
+    hexperts.push_back(j.expert ? 1 : 0);
+    in_off += j.cols;
+    out_off += j.rows;
+  }
+  auto upload_ptrs = [](const std::vector<const void*>& v) {
+    Buffer b(v.size() * sizeof(void*));
+    b.upload(v.data(), v.size() * sizeof(void*));
+    return b;
+  };
+  Buffer dw = upload_ptrs(hw), ds = upload_ptrs(hs), dx = upload_ptrs(hx),
+         dy = upload_ptrs(hy);
+  Buffer dcols(sizeof(int) * hcols.size()), doffs(sizeof(int) * hoffs.size()),
+      dexp(sizeof(int) * hexperts.size());
+  dcols.upload(hcols.data(), sizeof(int) * hcols.size());
+  doffs.upload(hoffs.data(), sizeof(int) * hoffs.size());
+  dexp.upload(hexperts.data(), sizeof(int) * hexperts.size());
+  mvBatch<<<unsigned(total_rows), 128>>>(
+      static_cast<const void* const*>(dw.p),
+      static_cast<const uint8_t* const*>(ds.p),
+      static_cast<const float* const*>(dx.p), static_cast<float* const*>(dy.p),
+      static_cast<const int*>(dcols.p), static_cast<const int*>(doffs.p),
+      static_cast<const int*>(dexp.p), int(jobs.size()));
+  check(hipGetLastError());
+  std::vector<float> all(total_rows);
+  check(
+      hipMemcpy(all.data(), out_dev.p, total_rows * 4, hipMemcpyDeviceToHost));
+  size_t off = 0;
+  for (size_t i = 0; i < jobs.size(); i++) {
+    out[i].assign(all.begin() + off, all.begin() + off + jobs[i].rows);
+    off += jobs[i].rows;
+  }
+  return out;
 }
 }  // namespace nano
