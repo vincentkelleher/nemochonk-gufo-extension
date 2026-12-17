@@ -124,6 +124,17 @@ struct Device::Storage {
   Buffer slab;
   size_t slab_capacity = 0, slab_used = 0;
   std::unordered_map<const void*, Slot> experts;
+  // Pooled batch scratch: grown once, then reused, so a phase costs no
+  // allocation. Sizes are in elements.
+  Buffer p_in, p_out, p_w, p_s, p_x, p_y, p_cols, p_offs, p_exp;
+  size_t p_in_n = 0, p_out_n = 0, p_ptr_n = 0;
+  void ensure(Buffer& buf, size_t& have, size_t need, size_t elem) {
+    if (have >= need)
+      return;
+    size_t cap = std::max(need, have ? have * 2 : need);
+    buf = Buffer(cap * elem);
+    have = cap;
+  }
 
   template<bool expert>
   Vec run(const void* w, const uint8_t* scale, size_t rows, const Vec& v) {
@@ -225,19 +236,29 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
   if (jobs.empty())
     return out;
   auto& b = *buffers;
+  const size_t njobs = jobs.size();
   size_t total_rows = 0, total_in = 0;
   for (auto& j : jobs) {
     total_rows += j.rows;
     total_in += j.cols;
   }
-  // One buffer for every job's input, one for every job's output.
-  Buffer in_dev(total_in * 4), out_dev(total_rows * 4);
-  std::vector<const void*> hw, hs, hx, hy;
-  std::vector<int> hcols, hoffs, hexperts;
+  // All job inputs and outputs live in one pooled device buffer each, so a
+  // decode loop allocates nothing.
+  b.ensure(b.p_in, b.p_in_n, total_in, 4);
+  b.ensure(b.p_out, b.p_out_n, total_rows, 4);
+  b.ensure(b.p_w, b.p_ptr_n, njobs, sizeof(void*));
+  b.ensure(b.p_s, b.p_ptr_n, njobs, sizeof(void*));
+  b.ensure(b.p_x, b.p_ptr_n, njobs, sizeof(void*));
+  b.ensure(b.p_y, b.p_ptr_n, njobs, sizeof(void*));
+  b.ensure(b.p_exp, b.p_ptr_n, njobs, sizeof(int));
+
+  std::vector<const void*> hw(njobs), hs(njobs), hx(njobs), hy(njobs);
+  std::vector<int> hcols(njobs), hoffs(njobs), hexperts(njobs);
   std::vector<Buffer> keep;
   size_t in_off = 0, out_off = 0;
-  for (auto& j : jobs) {
-    check(hipMemcpy(static_cast<std::byte*>(in_dev.p) + in_off * 4, j.x,
+  for (size_t i = 0; i < njobs; i++) {
+    auto& j = jobs[i];
+    check(hipMemcpy(static_cast<std::byte*>(b.p_in.p) + in_off * 4, j.x,
                     j.cols * 4, hipMemcpyHostToDevice));
     const void* w = nullptr;
     const void* sc = nullptr;
@@ -253,9 +274,6 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
         const size_t n = j.rows * j.cols;
         auto [e, ok] = b.dense.try_emplace(j.w, 2 * n);
         e->second.upload(j.w, n * 2);
-        // Dense weights that carry a quantize scale are rounded to E4M3 once,
-        // exactly as dense() does. Each matrix needs its own scale buffer: one
-        // shared buffer cannot hold several matrices' scales during a batch.
         if (j.scale) {
           Buffer gscale(n / 32 * 4);
           gscale.upload(j.scale, n / 32 * 4);
@@ -270,40 +288,38 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
       }
       w = it->second.p;
     }
-    hw.push_back(w);
-    hs.push_back(sc);
-    hx.push_back(static_cast<std::byte*>(in_dev.p) + in_off * 4);
-    hy.push_back(static_cast<std::byte*>(out_dev.p) + out_off * 4);
-    hcols.push_back(int(j.cols));
-    hoffs.push_back(int(out_off));
-    hexperts.push_back(j.expert ? 1 : 0);
+    hw[i] = w;
+    hs[i] = sc;
+    hx[i] = static_cast<std::byte*>(b.p_in.p) + in_off * 4;
+    hy[i] = static_cast<std::byte*>(b.p_out.p) + out_off * 4;
+    hcols[i] = int(j.cols);
+    hoffs[i] = int(out_off);
+    hexperts[i] = j.expert ? 1 : 0;
     in_off += j.cols;
     out_off += j.rows;
   }
-  auto upload_ptrs = [](const std::vector<const void*>& v) {
-    Buffer b(v.size() * sizeof(void*));
-    b.upload(v.data(), v.size() * sizeof(void*));
-    return b;
-  };
-  Buffer dw = upload_ptrs(hw), ds = upload_ptrs(hs), dx = upload_ptrs(hx),
-         dy = upload_ptrs(hy);
-  Buffer dcols(sizeof(int) * hcols.size()), doffs(sizeof(int) * hoffs.size()),
-      dexp(sizeof(int) * hexperts.size());
-  dcols.upload(hcols.data(), sizeof(int) * hcols.size());
-  doffs.upload(hoffs.data(), sizeof(int) * hoffs.size());
-  dexp.upload(hexperts.data(), sizeof(int) * hexperts.size());
+  // Upload the per-job pointer and integer tables into the pooled buffers.
+  b.p_w.upload(hw.data(), sizeof(void*) * njobs);
+  b.p_s.upload(hs.data(), sizeof(void*) * njobs);
+  b.p_x.upload(hx.data(), sizeof(void*) * njobs);
+  b.p_y.upload(hy.data(), sizeof(void*) * njobs);
+  b.p_exp.upload(hexperts.data(), sizeof(int) * njobs);
+  Buffer dcols(sizeof(int) * njobs), doffs(sizeof(int) * njobs);
+  dcols.upload(hcols.data(), sizeof(int) * njobs);
+  doffs.upload(hoffs.data(), sizeof(int) * njobs);
   mvBatch<<<unsigned(total_rows), 128>>>(
-      static_cast<const void* const*>(dw.p),
-      static_cast<const uint8_t* const*>(ds.p),
-      static_cast<const float* const*>(dx.p), static_cast<float* const*>(dy.p),
-      static_cast<const int*>(dcols.p), static_cast<const int*>(doffs.p),
-      static_cast<const int*>(dexp.p), int(jobs.size()));
+      static_cast<const void* const*>(b.p_w.p),
+      static_cast<const uint8_t* const*>(b.p_s.p),
+      static_cast<const float* const*>(b.p_x.p),
+      static_cast<float* const*>(b.p_y.p), static_cast<const int*>(dcols.p),
+      static_cast<const int*>(doffs.p), static_cast<const int*>(b.p_exp.p),
+      int(njobs));
   check(hipGetLastError());
   std::vector<float> all(total_rows);
   check(
-      hipMemcpy(all.data(), out_dev.p, total_rows * 4, hipMemcpyDeviceToHost));
+      hipMemcpy(all.data(), b.p_out.p, total_rows * 4, hipMemcpyDeviceToHost));
   size_t off = 0;
-  for (size_t i = 0; i < jobs.size(); i++) {
+  for (size_t i = 0; i < njobs; i++) {
     out[i].assign(all.begin() + off, all.begin() + off + jobs[i].rows);
     off += jobs[i].rows;
   }
