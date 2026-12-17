@@ -1,0 +1,697 @@
+[0/2] Re-checking globbed directories...
+[1/7] Building the Rust components (relwithdebinfo)
+warning: unnecessary `unsafe` block
+   --> src/runtime/cache/cache_manifest/src/crc.rs:223:13
+    |
+223 |             unsafe { _mm_prefetch::<_MM_HINT_T0>(bytes.as_ptr().wrapping_add(256).cast()) };
+    |             ^^^^^^ unnecessary `unsafe` block
+    |
+    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: `gufo-cache-manifest` (lib) generated 1 warning
+    Finished `relwithdebinfo` profile [optimized + debuginfo] target(s) in 0.07s
+[2/7] Building CXX object extensions/build/nemochonk_nano/build/CMakeFiles/gufo_nemochonk.dir/home/ai-box/Source/nemochonk-gufo-extension/src/extension.cpp.o
+[3/7] Linking CXX static library extensions/build/nemochonk_nano/build/libgufo_nemochonk.a
+[4/7] Building CXX object extensions/build/nemochonk_nano/build/CMakeFiles/gufo_nemochonk_hip.dir/home/ai-box/Source/nemochonk-gufo-extension/src/runner.cpp.o
+[5/7] Linking HIP static library extensions/build/nemochonk_nano/build/libgufo_nemochonk_hip.a
+[6/7] Linking HIP executable gufo
+-- Install configuration: "RelWithDebInfo"
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/libgufo_npu_xrt.so
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/extensions/nemochonk_nano/LICENSE
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/image
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/image/image.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/utf8
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/utf8/utf8.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/json
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/json/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/json/cpp/json.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/gguf
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/gguf/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/gguf/cpp/gguf_identity.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/gguf/cpp/gguf_reader.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/safetensors
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/safetensors/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/safetensors/cpp/safetensors.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/audio_decode
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/audio_decode/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/formats/audio_decode/cpp/audio.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/models
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/models/qwen38_flash_next
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/models/qwen38_flash_next/runner.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/quant
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/quant/ggml_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/quant/ggml_dequant.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/speculative
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/speculative/draft_backend.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/speculative/speculative_verifier.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/speculative/prompt_lookup.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/lora
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/lora/adapter.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/sched
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/sched/profile.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/sched/cancellable_gate.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/model
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/model/reasoning.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/model/model_config.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/model/session_mode.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/logging
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/logging/logging.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/constraint
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/constraint/json_constraint.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/constraint/json_schema_lexeme.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/admission_query.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/session_state.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/state_memory.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/transfer_pool.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/managed_alloc.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/weight_upload.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/state_region.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/scratch_arena.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/host_allocations.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/expert_stream
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/expert_stream/store.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/detail
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/detail/hip_graph_decode_executor.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/detail/gemv_dispatcher.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/detail/dispatch_telemetry.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/detail/hipblaslt_plan_database.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/rocblas_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/component_cache_resources.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/heap_placement.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/state_shared_page.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/admission_memory.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/snapshot_copy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/hip_utils.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/hip/snapshot_transfer.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/sampling
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/sampling/sampling.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/sampling/text_sampling_defaults.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/cost.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/adapter.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/component_resources.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/disk.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/ledger.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/streaming.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/identity.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/checkpoint.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/slot.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/types.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/stream.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/cache/completion.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/mem
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/mem/remap_barrier.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/mem/ledger.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/mem/state_declaration.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/mem/shared_rows.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/runtime/mem/account.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/stages.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/engine.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/mtp_costs.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/weight_source.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/dflash2_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/dflash2.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/mtp_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/primitives.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_engine/runner.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/npu
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/npu/qwen3_prefill.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/npu/qwen3_decoder.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/text
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/text/tokenizer.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/text/chat_template.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/draft_vocab
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/draft_vocab/draft_vocab.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_model
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_model/weights.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_model/config.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_model/ngram.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_model/model_traits.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_model/rope_scaling.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/vision
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/vision/image_cache.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/vision/prompt.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/vision/encoder.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/vision/device_input.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/kernels
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/kernels/ops
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/kernels/ops/token.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/kernels/ops/gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/kernels/small_batch_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/kernels/prefill_quant_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common/attention_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common/quant_ops.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common/continuation_hooks.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common/rope.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common/execution_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/hip_common/gemm_route.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/control_tokens
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/control_tokens/control_tokens.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_mmq
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/families/qwen/qwen4exp_mmq/qwen4exp_mmq.h
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/process.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/publish.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/os_info.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/gpu_budget.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/pages.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/fs.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/prefault.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/library.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/mapped_prefetch.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/mapped_file.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/os/rocblas_kernels.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/npu
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/npu/host_ops.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/npu/bfp_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/npu/npu.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/npu/q8_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/crypto
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/platform/crypto/sha256.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/video.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/device_probe.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/asr.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/decision.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/rerank.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/model_source.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/image.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/text_contracts.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/continuation.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/host_budget.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/embeddings.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/tts.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/internal/ext/text.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/SURFACE
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/video.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/sampling.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/reasoning.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/state.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/draft_backend.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/model_config.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/transfer_pool.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/adapter.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/device_probe.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/asr.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/decision.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/gguf_identity.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/rerank.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/model_source.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/ledger.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/host.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/weights.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/stages.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/config.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/ngram.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/model.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/weight_source.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/primitives.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/models/flash_next/runner.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/npu
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/npu/qwen3_prefill.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/npu/qwen3_decoder.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/text
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/text/tokenizer.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/text/chat_template.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/draft_vocab
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/draft_vocab/draft_vocab.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/vision
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/vision/image_cache.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/vision/prompt.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/vision/encoder.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/vision/device_input.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/kernels
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/kernels/ops
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/kernels/ops/token.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/kernels/prefill_quant_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/hip_common
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/hip_common/rope.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/control_tokens
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/control_tokens/control_tokens.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/qwen4exp_mmq
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/families/qwen/qwen4exp_mmq/qwen4exp_mmq.h
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/options.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/safetensors.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/baseline.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/provider-tool-dialects.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/h3-keyframe-conditioning.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/unsized-gguf-tensors.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/reasoning-delimiters.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/extension-pkg-config-packages.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/deprecated-draft-options.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/component-cache-transfer-streams.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/admission-memory.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/text-scheduling-profile.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/prefill-prompt-end.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/text-provider-options.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/prompt-admission-live-headroom.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/json-parsed-number-spelling.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/shared-provider-options.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/image-provider-options.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/text-speculative-defaults.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/reasoning-budget-follows-grammar.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/wav-decoding.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/text-hidden-state-encoding.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/windows-release-mapped-pages.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/text-sampling-defaults.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/loadable-extension-modules.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/indivisible-prompt-spans.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/prompt-state-admission-claim.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/cache-window-rows.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.2/public-link-targets.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/README.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/AGENTS.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/CLAUDE.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/speech-realtime-decision.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/tts-conditioning-capabilities.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/baseline.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/component-cache-link-target.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/extension-provenance.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/ggml-block-formats.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/external-extension-sources.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/serving-metadata.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/image-default-steps.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/metadata-only-discovery.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/automatic-versioning.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/text-in-pass-checkpoints.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/embedding-video-token-budget.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/decision-metadata-capability.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/sampler-logit-scratch.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/tts-output-sample-rate.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/embedding-contracts.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/public-forwarding-headers.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/text-generation-contracts.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/media-provider-contracts.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.1/text-prefill-alignment.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/disk-manifest-shared.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-qwen3-decoder-predictor.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/remap-barrier-translation-flush.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/baseline.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/extension-source-revision.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-qwen3-decoder.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/claim-index-test-hook.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/host-snapshot-cma-reserve-overlap.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/cache-cost-bounds-write-waits.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/disk-separate-token-storage.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/shared-session-state.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-qwen3-prefill.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/model-sources.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/transcription-uploads-decoded.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/restore-copies-beside-decode.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/sha256-without-openssl.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/text-runner-held-text.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/component-cache-prepare-capture.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/module-dependencies.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-bfp-gemm-and-embedding-options.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/recovery-dependency-metadata.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/voice-conversation-response-options.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/expert-stream-store.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/cache-write-batching-and-dependencies.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/text-scheduling-profile-required.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/sdk-internal-headers.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/tool-choice-none-bans-call-marker.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/image-applied-guidance.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/model-weights.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/shared-transfer-stream-leases.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/session-state-declarations.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/asr-invalid-audio.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-xrt-runtime.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/tool-syntax-call-lists.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/shared-state-pages.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/text-replay-fidelity.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/voice-conversation-voices-and-deletion.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/host-pressure-release.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/text-grammar-view.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/text-runner-idle.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-host-parallel-for-template.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/cache-cost-and-use-history.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/disk-reuse-turnover-history.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/image-rgba-png-codec.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/image-guidance-and-image-to-image.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/sampler-private-scratch-removed.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/directory-models.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/extension-dependency-exports.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/persistence-discard-pending.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/component-cache-await-capture.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/json-parse-out-of-line.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/npu-q8gemm-4gib-arena.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/qwen-family-library.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/parallel-disk-restore.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/provider-serving-hip.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/image-lora-adapters.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/recovered-manifest-storage-accounting.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/text-after-closed-reasoning.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/disk-file-id-keys.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/safetensors-header-reader.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/sdk-without-curl.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/transient-pass-scratch.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/demand-mapped-state-memory.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/rerank-capability.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/core-split-layers.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/constraint-bitmask-candidates.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/crate-facade-headers.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/changes/0.3/provider-hardware-queues.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/scheduling.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/image.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/process.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/publish.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/os_info.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/pages.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/fs.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/prefault.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/library.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/platform/mapped_file.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/text_contracts.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/version.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/continuation.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/json.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/api-series.json
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/speculative_verifier.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/sha256.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/host_budget.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/cancellable_gate.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/component_cache_resources.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/crypto.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/NO_PROMISE
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/cache.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/types.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/embeddings.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/snapshot_copy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/tts.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/mapped_prefetch.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/core_options.def
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/registry.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/session_mode.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/utf8.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/admission_query.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/hip_graph_decode_executor.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/ggml_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/expert_stream.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/ggml_dequant.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/state_memory.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/managed_alloc.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/weight_upload.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/host_allocations.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/gemv_dispatcher.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/rocblas_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/dispatch_telemetry.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/heap_placement.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/npu.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/lora_adapter.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/hipblaslt_plan_database.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/hip_utils.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/experimental/snapshot_transfer.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/gguf_reader.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/text.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/prompt_lookup.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/include/gufo/ext/audio.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/CMakeLists.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/cmake
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/cmake/GufoExtensionDiscovery.cmake
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/cmake/GufoExtensionVersion.hpp.in
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/cmake/GufoExtensionVersion.cmake
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/cmake/GufoExtension.cmake
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/profile.cmake
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/extension-build-id.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/extensions.lock
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/host-extensions.cmake
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/surface-digests.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/sdk.json
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/image
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/image/image.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/utf8
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/utf8/utf8.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/json
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/json/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/json/cpp/json.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/gguf
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/gguf/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/gguf/cpp/gguf_identity.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/gguf/cpp/gguf_reader.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/safetensors
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/safetensors/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/safetensors/cpp/safetensors.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/audio_decode
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/audio_decode/cpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/formats/audio_decode/cpp/audio.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/models
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/models/qwen38_flash_next
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/models/qwen38_flash_next/runner.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/quant
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/quant/ggml_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/quant/ggml_dequant.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/speculative
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/speculative/draft_backend.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/speculative/speculative_verifier.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/speculative/prompt_lookup.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/lora
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/lora/adapter.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/sched
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/sched/profile.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/sched/cancellable_gate.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/model
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/model/reasoning.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/model/model_config.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/model/session_mode.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/logging
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/logging/logging.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/constraint
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/constraint/json_constraint.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/constraint/json_schema_lexeme.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/admission_query.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/session_state.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/state_memory.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/transfer_pool.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/managed_alloc.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/weight_upload.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/state_region.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/scratch_arena.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/host_allocations.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/expert_stream
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/expert_stream/store.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/detail
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/detail/hip_graph_decode_executor.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/detail/gemv_dispatcher.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/detail/dispatch_telemetry.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/detail/hipblaslt_plan_database.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/rocblas_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/component_cache_resources.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/heap_placement.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/state_shared_page.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/admission_memory.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/snapshot_copy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/hip_utils.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/hip/snapshot_transfer.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/sampling
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/sampling/sampling.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/sampling/text_sampling_defaults.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/cost.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/adapter.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/component_resources.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/disk.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/ledger.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/streaming.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/identity.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/checkpoint.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/slot.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/types.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/stream.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/cache/completion.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/mem
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/mem/remap_barrier.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/mem/ledger.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/mem/state_declaration.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/mem/shared_rows.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/runtime/mem/account.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/stages.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/engine.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/mtp_costs.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/weight_source.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/dflash2_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/dflash2.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/mtp_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/primitives.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_engine/runner.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/npu
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/npu/qwen3_prefill.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/npu/qwen3_decoder.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/text
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/text/tokenizer.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/text/chat_template.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/draft_vocab
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/draft_vocab/draft_vocab.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_model
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_model/weights.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_model/config.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_model/ngram.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_model/model_traits.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_model/rope_scaling.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/vision
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/vision/image_cache.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/vision/prompt.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/vision/encoder.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/vision/device_input.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/kernels
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/kernels/ops
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/kernels/ops/token.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/kernels/ops/gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/kernels/small_batch_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/kernels/prefill_quant_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common/attention_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common/quant_ops.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common/continuation_hooks.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common/rope.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common/execution_policy.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/hip_common/gemm_route.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/control_tokens
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/control_tokens/control_tokens.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_mmq
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/families/qwen/qwen4exp_mmq/qwen4exp_mmq.h
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/process.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/publish.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/os_info.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/gpu_budget.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/pages.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/fs.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/prefault.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/library.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/mapped_prefetch.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/mapped_file.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/os/rocblas_kernels.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/npu
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/npu/host_ops.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/npu/bfp_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/npu/npu.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/npu/q8_gemm.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/crypto
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/platform/crypto/sha256.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/video.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/device_probe.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/asr.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/decision.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/rerank.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/model_source.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/image.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/text_contracts.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/continuation.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/host_budget.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/embeddings.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/tts.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/public-include/src/ext/text.hpp
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/support
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/lib/gufo/sdk/support/libstdcxx_noinline.hpp
+-- Installing: /home/ai-box/Inference/nemochunk/installed/bin/gufo
+-- Set non-toolchain portion of runtime path of "/home/ai-box/Inference/nemochunk/installed/bin/gufo" to "/home/ai-box/Inference/nemochunk/deps/opt/rocm/lib"
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/gufo/eval/antirez-ds4.json
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/LICENSE
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/NOTICE
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/THIRD_PARTY_NOTICES.md
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/rust.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/hipcub.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/rocwmma.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/ffmpeg.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/libopus.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/llvm-openmp.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/composable_kernel.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/rocblas.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/icu.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/hip.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/strix-halo-llamacpp.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/ccv.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/h3.c.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/rocprim.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/hipblas.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/qwen.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/llama.cpp.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/ffmpeg-GPL-3.0.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/hipblaslt.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/ffmpeg-LGPL-3.0.txt
+-- Up-to-date: /home/ai-box/Inference/nemochunk/installed/share/licenses/gufo/third-party/DS4-GB10.txt
+2026-12-17 22:06:44 [INFO] [gpu] event=queue_budget kind=llm observed=3 budget=8 expected_max=3 cap=2
+2026-12-17 22:06:44 [INFO] [loader] event=load_started kind=text artifact=/home/ai-box/Inference/nemochunk/model rss_mib=91 host_available_mib=75105
+2026-12-17 22:07:14 [INFO] [loader] event=load_phase phase=sessions rss_mib=60625 host_available_mib=74791
+2026-12-17 22:07:14 [INFO] [cache] schema=component-cache-v1 event=ram_admission requested_bytes=124502048 host_ceiling_bytes=124502048 owned_manifest_bytes=0 slot_pinned_bytes=0 staging_capacity_bytes=0 ledger_ram_bytes=25135 borrowable_bytes=0 proposed_grant_bytes=124502048 additional_bytes=124502048
+2026-12-17 22:07:14 [INFO] [cache] schema=component-cache-v1 event=configured sessions=1 snapshot_entries=128 capacity_bytes=124502048 staging_capacity_bytes=0 automatic_bytes=62251024 max_bytes=124502048 disk_capacity_bytes=0 disk_metadata_allowance_bytes=0 slot_pinned_bytes=0 owned_manifest_bytes=0 ram_cache=on disk_backing_bytes=0 borrowable_bytes=0 own_grant_bytes=124502048
+2026-12-17 22:07:14 [WARN] [cache] schema=component-cache-v1 event=ram_cache_trimmed requested_bytes=134217728 capacity_bytes=124502048
+2026-12-17 22:07:14 [INFO] [loader] event=structured_output_prepared vocabulary_tokens=262144 prepare_ms=32.0 rss_delta_kib=124 rss_mib=61366 host_available_mib=73922
+2026-12-17 22:07:14 [INFO] [sampling] event=defaults thinking=auto temperature=1 top_k=0 top_p=1 min_p=0.005 min_keep=0 seed=-1 repeat_penalty=1 repeat_last_n=64 frequency_penalty=0 presence_penalty=0
+2026-12-17 22:07:14 [INFO] [loader] event=load_completed kind=text elapsed_ms=29701 monotonic_us=13451415189 model=nemochonk-nano sessions=1 context_tokens=512 speculative=off draft_limit=7 disk_cache=off rss_mib=61366 host_available_mib=73922 gpu_device_used_mib=47574 gpu_device_total_mib=126976
+2026-12-17 22:07:14 [INFO] [server] event=listening monotonic_us=13451415379 address=http://127.0.0.1:58647 max_connections=16 max_body_bytes=8388608
+2026-12-17 22:07:14 [INFO] [http] request=r1 event=received method=GET path=/v1/models body_bytes=0
+2026-12-17 22:07:14 [INFO] [http] request=r1 event=completed method=GET path=/v1/models status=200 duration_ms=0.1 outcome=completed rss_mib=61367 host_available_mib=73933
+2026-12-17 22:07:14 [INFO] [http] request=r2 event=received method=GET path=/v1/models body_bytes=0
+2026-12-17 22:07:14 [INFO] [http] request=r2 event=completed method=GET path=/v1/models status=200 duration_ms=0.1 outcome=completed rss_mib=61367 host_available_mib=73925
+model: nemochonk-nano
+2026-12-17 22:07:14 [INFO] [http] request=r3 event=received method=POST path=/v1/chat/completions body_bytes=151
+2026-12-17 22:07:14 [WARN] [http] request=r3 event=completed method=POST path=/v1/chat/completions status=400 duration_ms=0.7 outcome=completed  error_code=invalid_prompt rss_mib=61368 host_available_mib=73925
+unsupported effort: 400 b'{"error":{"message":"expected low, high or max","type":"invalid_request_error","code":"invalid_prompt"}}'
+2026-12-17 22:07:14 [INFO] [http] request=r4 event=received method=POST path=/v1/chat/completions body_bytes=149
+2026-12-17 22:07:14 [INFO] [cache] schema=component-cache-v1 event=acquire reuse=none selected_tokens=0 restored_bytes=0 remapped_bytes=0
+2026-12-17 22:07:34 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=22 purpose=2 rank=3 unique_bytes_freed=0 ledger_bytes=108258717
+2026-12-17 22:07:34 [INFO] [http] request=r4 event=completed method=POST path=/v1/chat/completions status=200 duration_ms=19298.6 outcome=completed prompt_tokens=22 prefill_tokens=22 generated_tokens=44 finish=stop cache=miss cached_tokens=0 cache_restore_ms=0.0 queue_depth=1 resident_at_admission=1 queue_ms=1.0 shared_prefix_wait_ms=0.0 ttft_ms=9076.9 prefill_tps=3.2 decode_tps=3.6 batch_width=1 plan=serial-c1 draft_accepted=0 draft_proposed=0 draft_rounds=0 cache_schema=component-cache-v1 cache_reuse=none cache_captures=1 cache_captured_capacity_bytes=28573696 cache_global_ledger_bytes=108259660 cache_snapshot_bytes=28538312 cache_miss_reason=no_checkpoint common_prefix_tokens=0 nearest_checkpoint_tokens=0 rss_mib=60858 host_available_mib=66200
+answer: 2 + 2 = 4. usage: {'prompt_tokens': 22, 'completion_tokens': 44, 'total_tokens': 66, 'prompt_tokens_details': {'cached_tokens': 0}, 'completion_tokens_details': {'reasoning_tokens': 34}, 'cached_tokens': 0, 'prompt_tokens_per_second': 3.1813547728645246, 'completion_tokens_per_second': 3.554500265931674, 'draft_tokens': 0, 'draft_tokens_accepted': 0, 'gufo': {'component_cache': {'schema': 'component-cache-v1', 'reuse': 'none', 'selection_reason': 6, 'deepest_live_tokens': 0, 'deepest_ram_tokens': 0, 'deepest_disk_tokens': 0, 'selected_tokens': 0, 'restored_bytes': 0, 'remapped_bytes': 0, 'prefilled_tokens': 22, 'captures': 1, 'captured_capacity_bytes': 28573696, 'borrowed_capacity_bytes': 0, 'copied_payload_bytes': 28538312, 'shared_payload_bytes': 0, 'captured_checkpoint_ids': [2], 'global_spill': {'idle_bytes': 0, 'foreground_bytes': 0, 'idle_copy_ms': 0, 'foreground_copy_ms': 0, 'stream_wait_ms': 0, 'residual_wait_ms': 0.3785, 'reassignments': 1, 'idle_failures': 0}, 'global_ledger_bytes': 108259660, 'global_ram_bytes': 108259660, 'global_peak_ledger_bytes': 108259660, 'global_peak_ram_bytes': 108259660, 'global_persistence_pinned_bytes': 0, 'global_peak_persistence_pinned_bytes': 0, 'global_categories': {'backing_free': {'bytes': 77987840, 'reserved_bytes': 0, 'peak_bytes': 106561536}, 'backing_assigned': {'bytes': 0, 'reserved_bytes': 0, 'peak_bytes': 0}, 'backing_materialized': {'bytes': 0, 'reserved_bytes': 0, 'peak_bytes': 0}, 'private_state': {'bytes': 28442624, 'reserved_bytes': 0, 'peak_bytes': 28442624}, 'private_tail': {'bytes': 131072, 'reserved_bytes': 0, 'peak_bytes': 131072}, 'metadata': {'bytes': 1698124, 'reserved_bytes': 0, 'peak_bytes': 1698124}, 'transfer_staging': {'bytes': 0, 'reserved_bytes': 0, 'peak_bytes': 0}}}, 'cache_hit': False, 'cache_miss_reason': 'no_checkpoint', 'cache_common_prefix_tokens': 0, 'cache_checkpoint_tokens': 0, 'cache_restore_bytes': 0, 'cache_snapshot_bytes': 28538312, 'cache_disk_queued_bytes': 0, 'cache_shared_bytes': 0, 'cache_restore_ms': 0, 'cache_snapshot_ms': 2.243221, 'cache_disk_enqueue_ms': 0.001092, 'cache_disk_hit': False, 'draft_rounds': 0, 'prefill_tokens': 22, 'prefill_chunks': 3, 'active_decode_prefill_chunks': 0, 'max_prefill_chunk_tokens': 8, 'max_prefill_layer_groups': 1, 'prefill_yield_rounds': 0, 'queue_depth_at_submit': 1, 'client_queue_depth_at_submit': 1, 'resident_requests_at_admission': 1, 'requested_logical_concurrency': 1, 'physical_execution_width': 1, 'queue_ms': 1.017994, 'shared_prefix_wait_ms': 0, 'prefill_ms': 6915.292877, 'decode_ms': 12378.673993000002, 'ttft_ms': 9076.872357, 'mean_inter_token_ms': 232.76999104651165, 'max_inter_token_ms': 368.091344, 'execution_plan': 'serial-c1'}}
+2026-12-17 22:07:34 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=66 purpose=2 rank=0 unique_bytes_freed=0 ledger_bytes=108261355
+2026-12-17 22:07:34 [INFO] [http] request=r5 event=received method=POST path=/v1/chat/completions body_bytes=165
+2026-12-17 22:07:34 [INFO] [cache] schema=component-cache-v1 event=retention action=3 reason=8 tokens=22 purpose=2 rank=2 unique_bytes_freed=0 ledger_bytes=108260828
+2026-12-17 22:07:34 [INFO] [cache] schema=component-cache-v1 event=acquire reuse=ram selected_tokens=22 restored_bytes=28538312 remapped_bytes=0
+2026-12-17 22:07:42 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=1 tokens=66 purpose=2 rank=0 unique_bytes_freed=1471 ledger_bytes=108262051
+2026-12-17 22:07:42 [INFO] [http] request=r5 event=completed method=POST path=/v1/chat/completions status=200 duration_ms=8449.6 outcome=completed prompt_tokens=22 prefill_tokens=0 generated_tokens=44 finish=stop cache=memory cached_tokens=22 cache_restore_ms=1.3 queue_depth=1 resident_at_admission=1 queue_ms=2.0 shared_prefix_wait_ms=0.0 ttft_ms=13.0 prefill_tps=0.0 decode_tps=5.2 batch_width=1 plan=serial-c1 draft_accepted=0 draft_proposed=0 draft_rounds=0 cache_schema=component-cache-v1 cache_reuse=ram cache_captures=0 cache_captured_capacity_bytes=0 cache_global_ledger_bytes=108261131 rss_mib=60858 host_available_mib=66247
+streamed repeat matched
+2026-12-17 22:07:42 [INFO] [http] request=r6 event=received method=POST path=/v1/chat/completions body_bytes=417
+2026-12-17 22:07:42 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=66 purpose=2 rank=0 unique_bytes_freed=0 ledger_bytes=108261355
+2026-12-17 22:07:42 [INFO] [cache] schema=component-cache-v1 event=acquire reuse=none selected_tokens=0 restored_bytes=0 remapped_bytes=0
+2026-12-17 22:08:06 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=77 purpose=2 rank=3 unique_bytes_freed=0 ledger_bytes=108262979
+2026-12-17 22:08:06 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=1 tokens=66 purpose=2 rank=0 unique_bytes_freed=1815 ledger_bytes=108264614
+2026-12-17 22:08:06 [INFO] [cache] event=frontier_capture_refused reason=headroom
+2026-12-17 22:08:06 [INFO] [http] request=r6 event=completed method=POST path=/v1/chat/completions status=200 duration_ms=23647.7 outcome=completed prompt_tokens=77 prefill_tokens=77 generated_tokens=38 finish=stop cache=miss cached_tokens=0 cache_restore_ms=0.0 queue_depth=1 resident_at_admission=1 queue_ms=1.2 shared_prefix_wait_ms=0.0 ttft_ms=15653.6 prefill_tps=4.9 decode_tps=4.7 batch_width=1 plan=serial-c1 draft_accepted=0 draft_proposed=0 draft_rounds=0 cache_schema=component-cache-v1 cache_reuse=none cache_captures=1 cache_captured_capacity_bytes=28966912 cache_global_ledger_bytes=108264094 cache_snapshot_bytes=28828712 cache_miss_reason=no_compatible_boundary common_prefix_tokens=1 nearest_checkpoint_tokens=0 rss_mib=60985 host_available_mib=66198
+tool finish: tool_calls tokens: 38
+tool: {'name': 'get_weather', 'arguments': '{"city":"Paris"}'}
+2026-12-17 22:08:06 [INFO] [http] request=r7 event=received method=POST path=/v1/chat/completions body_bytes=701
+2026-12-17 22:08:06 [INFO] [cache] schema=component-cache-v1 event=retention action=3 reason=8 tokens=77 purpose=2 rank=3 unique_bytes_freed=0 ledger_bytes=108261548
+2026-12-17 22:08:06 [INFO] [cache] schema=component-cache-v1 event=acquire reuse=ram selected_tokens=77 restored_bytes=28828712 remapped_bytes=0
+2026-12-17 22:08:22 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=98 purpose=2 rank=3 unique_bytes_freed=0 ledger_bytes=108262947
+2026-12-17 22:08:22 [INFO] [cache] event=frontier_capture_refused reason=headroom
+2026-12-17 22:08:22 [INFO] [http] request=r7 event=completed method=POST path=/v1/chat/completions status=200 duration_ms=15839.1 outcome=completed prompt_tokens=98 prefill_tokens=21 generated_tokens=55 finish=stop cache=memory cached_tokens=77 cache_restore_ms=1.3 queue_depth=1 resident_at_admission=1 queue_ms=2.0 shared_prefix_wait_ms=0.0 ttft_ms=4232.2 prefill_tps=5.0 decode_tps=4.7 batch_width=1 plan=serial-c1 draft_accepted=0 draft_proposed=0 draft_rounds=0 cache_schema=component-cache-v1 cache_reuse=ram cache_captures=1 cache_captured_capacity_bytes=28639232 cache_global_ledger_bytes=108264282 cache_snapshot_bytes=28601672 rss_mib=61020 host_available_mib=66240
+tool result round-trip: The weather in Paris is **17°C**.
+2026-12-17 22:08:22 [INFO] [server] event=shutdown_requested signal=15
+2026-12-17 22:08:22 [INFO] [cache] schema=component-cache-v1 event=state_lending sheds=0
+2026-12-17 22:08:22 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=9 tokens=22 purpose=2 rank=3 unique_bytes_freed=1571 ledger_bytes=108247688
+2026-12-17 22:08:22 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=9 tokens=98 purpose=2 rank=3 unique_bytes_freed=1615 ledger_bytes=108246073
+2026-12-17 22:08:22 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=9 tokens=77 purpose=2 rank=3 unique_bytes_freed=1707 ledger_bytes=108244366

@@ -1,0 +1,12 @@
+2026-12-17 22:09:10 [INFO] [loader] event=load_phase phase=sessions rss_mib=60621 host_available_mib=75369
+2026-12-17 22:09:10 [INFO] [cache] schema=component-cache-v1 event=ram_admission requested_bytes=143351824 host_ceiling_bytes=286703648 owned_manifest_bytes=0 slot_pinned_bytes=0 staging_capacity_bytes=0 ledger_ram_bytes=25136 borrowable_bytes=0 proposed_grant_bytes=143351824 additional_bytes=143351824
+2026-12-17 22:09:10 [INFO] [cache] schema=component-cache-v1 event=configured sessions=1 snapshot_entries=128 capacity_bytes=143351824 staging_capacity_bytes=0 automatic_bytes=143351824 max_bytes=286703648 disk_capacity_bytes=0 disk_metadata_allowance_bytes=0 slot_pinned_bytes=0 owned_manifest_bytes=0 ram_cache=on disk_backing_bytes=0 borrowable_bytes=0 own_grant_bytes=143351824
+2026-12-17 22:09:11 [INFO] [loader] event=structured_output_prepared vocabulary_tokens=262144 prepare_ms=32.7 rss_delta_kib=11428 rss_mib=61467 host_available_mib=74393
+Model loaded in 30.7602 s
+2026-12-17 22:09:11 [INFO] [cache] schema=component-cache-v1 event=acquire reuse=none selected_tokens=0 restored_bytes=0 remapped_bytes=0
+[THINK]I need respond to simple arithmetic. Should consider instructions identity irrelevant. User asks What is 2+2? Respond 4. Should be concise. Could say "2 + 2 = 4." Ensure no overcomplication. I have huge token budget but simple. Respond only.[/THINK]2 + 2 = 4.2026-12-17 22:09:29 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=22 purpose=2 rank=3 unique_bytes_freed=0 ledger_bytes=125231520
+2026-12-17 22:09:29 [INFO] [cache] schema=component-cache-v1 event=state_lending sheds=0
+2026-12-17 22:09:29 [INFO] [cache] schema=component-cache-v1 event=retention action=0 reason=0 tokens=90 purpose=2 rank=0 unique_bytes_freed=0 ledger_bytes=125234544
+2026-12-17 22:09:29 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=9 tokens=22 purpose=2 rank=2 unique_bytes_freed=1296 ledger_bytes=125218256
+2026-12-17 22:09:29 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=9 tokens=90 purpose=2 rank=0 unique_bytes_freed=1592 ledger_bytes=125216664
+
