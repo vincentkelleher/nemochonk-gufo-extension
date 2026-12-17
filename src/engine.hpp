@@ -1,0 +1,44 @@
+#pragma once
+#include <functional>
+
+#include "device.hpp"
+#include "nano.hpp"
+namespace nano {
+float fp8(float);
+Ids best(const Vec&, size_t);
+constexpr size_t dim = 3072, vocab = 262144, maxctx = 8192;
+struct GDP {
+  float matrix[24][64][128];
+  uint16_t conv[3][3072 + 9216 + 4608];
+};
+struct Private {
+  GDP gdp[32];
+  float frontier[dim];
+  uint64_t position;
+};
+struct Kv {
+  uint8_t data[5][128];
+  float scale[5];
+};
+struct Row {
+  Kv layers[8];
+};
+static_assert(sizeof(Row) == 5280);
+struct State {
+  std::unique_ptr<Private> p = std::make_unique<Private>();
+  std::vector<Row> rows;
+  explicit State(size_t cap) : rows(cap) {}
+};
+struct Engine {
+  Weights weights;
+  Device gpu;
+  std::vector<Block> blocks = compile(pattern);
+  explicit Engine(const Path& root) : weights(root) {}
+  void step(State&, uint32_t, const std::function<bool()>&);
+  Vec logits(const State&);
+  Vec project(const std::string&, const Vec&);
+  Vec gdp(GDP&, const std::string&, const Vec&, size_t);
+  Vec sparse(State&, int, const std::string&, const Vec&);
+  Vec moe(const std::string&, const Vec&, const Vec&);
+};
+}  // namespace nano
