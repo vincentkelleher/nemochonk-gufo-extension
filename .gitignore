@@ -1,0 +1,7 @@
+build/
+compile_commands.json
+__pycache__/
+*.safetensors
+*.bin
+*.npy
+*.npz
