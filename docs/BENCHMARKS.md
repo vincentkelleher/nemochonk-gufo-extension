@@ -18,3 +18,19 @@ The run in `http-eos.log`, after the EOS change: private loopback server, 512 co
 | Tool result | 98 / 77 | 55 | 4232.2 | 4.7 |
 
 Timing controls, matched reference quality, stress, memory peak qualification, large prompt rates and confidence intervals are outstanding. In particular, do not extrapolate these timings to the card's million-token context. The first implementation executes even prefill token-by-token. Profiling targets are per-expert transfer and kernel launch overhead, repeated host/device synchronization, scalar GDP updates, and long-prefix index scoring. No new fast path should replace the control until matched-token gates pass.
+
+## Served through llama-swap (2026-12-18)
+
+Entry `mistral-5-nano`, hardcoded port 8091, front door :8080. First completion
+after a cold load, greedy-ish (temperature 0), effort low:
+
+| Request | Prompt | Generated | Content | Decode |
+|---|---:|---:|---|---:|
+| "What is 2+2?" | 22 | 60 (cap) | reasoning only, `finish=length` | 5.17 tok/s |
+| "…answer with only the number" | 22 | ~48 | `"4"`, `finish=stop` | ~5 tok/s |
+
+The second request returned the correct answer with the reasoning split into
+`reasoning_content`, confirming the framing and the `[THINK]`/`[/THINK]`
+delimiters survive the OpenAI-compatible surface. Throughput is unchanged from
+the direct runs: llama-swap adds no measurable overhead, and the ~5 tok/s is the
+extension's own limit.
