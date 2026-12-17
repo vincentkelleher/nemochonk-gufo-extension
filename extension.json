@@ -1,8 +1,79 @@
 {
- "schema":1,"name":"nemochonk_nano","version":"0.1.0","api_version":">= 0.3.67",
- "entry":"nemochonk_register","registration_target":"gufo_nemochonk","depends":[],"platforms":["linux"],
- "providers":[{"id":"nemochonk-nano","capability":"text_generation","keys":["safetensors:nemochonk_nano"],"model_ids":["nemochonk-nano"],"target":"gufo_nemochonk_hip","entry":"nemochonk_provider_register"}],
- "packages":[{"pkg_config":"libpcre2-8"}],
- "options":[],"licenses":["LICENSE"],
- "targets":{"gufo_nemochonk":{"requires":[]},"gufo_nemochonk_hip":{"requires":["hip"]},"nemochonk_host_test":{"role":"test","requires":["testing"]},"nemochonk_cache_test":{"role":"test","requires":["testing","hip"]},"nemochonk_bwbench":{"role":"test","requires":["testing","hip"]},"nemochonk_phases":{"role":"test","requires":["testing","hip"]},"nemochonk_forward_test":{"role":"test","requires":["testing","hip"]}}
+ "schema": 1,
+ "name": "nemochonk_nano",
+ "version": "0.1.0",
+ "api_version": ">= 0.3.67",
+ "entry": "nemochonk_register",
+ "registration_target": "gufo_nemochonk",
+ "depends": [],
+ "platforms": [
+  "linux"
+ ],
+ "providers": [
+  {
+   "id": "nemochonk-nano",
+   "capability": "text_generation",
+   "keys": [
+    "safetensors:nemochonk_nano"
+   ],
+   "model_ids": [
+    "nemochonk-nano"
+   ],
+   "target": "gufo_nemochonk_hip",
+   "entry": "nemochonk_provider_register"
+  }
+ ],
+ "packages": [
+  {
+   "pkg_config": "libpcre2-8"
+  }
+ ],
+ "options": [],
+ "licenses": [
+  "LICENSE"
+ ],
+ "targets": {
+  "gufo_nemochonk": {
+   "requires": []
+  },
+  "gufo_nemochonk_hip": {
+   "requires": [
+    "hip"
+   ]
+  },
+  "nemochonk_host_test": {
+   "role": "test",
+   "requires": [
+    "testing"
+   ]
+  },
+  "nemochonk_cache_test": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  },
+  "nemochonk_bwbench": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  },
+  "nemochonk_phases": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  },
+  "nemochonk_forward_test": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  }
+ }
 }
