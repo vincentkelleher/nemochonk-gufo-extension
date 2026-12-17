@@ -1,0 +1,353 @@
+#include "engine.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <numeric>
+namespace nano {
+namespace {
+using Str = std::string;
+float unpack(uint16_t v) {
+  return std::bit_cast<float>(uint32_t(v) << 16);
+}
+uint16_t pack(float f) {
+  auto u = std::bit_cast<uint32_t>(f);
+  return uint16_t((u + 32767 + ((u >> 16) & 1)) >> 16);
+}
+float bf(float x) {
+  return unpack(pack(x));
+}
+float sig(float x) {
+  return 1.f / (1.f + std::exp(-x));
+}
+float dot(const float* a, const float* b, size_t n) {
+  float s = 0;
+  for (size_t i = 0; i < n; ++i)
+    s += a[i] * b[i];
+  return s;
+}
+Vec load(const Tensor& t, size_t n, size_t offset = 0) {
+  if (offset + n > t.bytes / 2)
+    throw std::runtime_error("bad tensor slice");
+  Vec v(n);
+  auto w = reinterpret_cast<const uint16_t*>(t.ptr);
+  for (size_t i = 0; i < n; ++i)
+    v[i] = unpack(w[i + offset]);
+  return v;
+}
+void norm(float* x, size_t n, const float* w, const float* bias = nullptr) {
+  float mu = bias ? std::accumulate(x, x + n, 0.f) / n : 0.f;
+  float ss = 0;
+  for (size_t i = 0; i < n; i++) {
+    x[i] -= mu;
+    ss += x[i] * x[i];
+  }
+  float f = 1 / std::sqrt(ss / n + (bias ? 1e-6f : 1e-5f));
+  for (size_t i = 0; i < n; i++)
+    x[i] = bf(x[i] * f * w[i] + (bias ? bias[i] : 0));
+}
+void unit(float* x, int n) {
+  float f = 1 / std::sqrt(dot(x, x, n) + 1e-6f);
+  for (int j = 0; j < n; ++j)
+    x[j] *= f;
+}
+void activate(Vec& x, bool routed = false) {
+  for (float& v : x) {
+    float a = 16 * std::tanh(std::max(0.f, v) / 16);
+    if (routed)
+      a = bf(a);
+    v = bf(a * a);
+  }
+}
+float power(const float* x, int n) {
+  float a = 0;
+  for (int j = 0; j < n; ++j)
+    a = std::max(a, std::abs(x[j]));
+  if (!std::isfinite(a))
+    throw std::runtime_error("invalid activation");
+  return a == 0 ? 1 : std::exp2(std::ceil(std::log2(a / 448.f)));
+}
+Vec quant(Vec x, int group = 32) {
+  for (size_t i = 0; i < x.size(); i += group) {
+    float s = power(x.data() + i, group);
+    for (int j = 0; j < group; j++)
+      x[i + j] = fp8(x[i + j] / s) * s;
+  }
+  return x;
+}
+uint8_t code(float v) {
+  float a = std::abs(v);
+  int e = std::max(-6, std::ilogb(a));
+  return uint8_t((v < 0 ? 128 : 0) |
+                 ((e + 6) * 8 + int(std::nearbyint(std::ldexp(a, 3 - e)))));
+}
+float value(uint8_t c) {
+  int e = (c >> 3) & 15;
+  return (c & 128 ? -1 : 1) *
+         std::ldexp(float((c & 7) + (e ? 8 : 0)), std::max(1, e) - 10);
+}
+void put(Kv& row, int part, const float* src) {
+  float s = power(src, 128);
+  row.scale[part] = s;
+  for (int j = 0; j < 128; j++)
+    row.data[part][j] = code(fp8(src[j] / s));
+}
+float get(const Kv& r, int part, int j) {
+  return r.scale[part] * value(r.data[part][j]);
+}
+}  // namespace
+float fp8(float v) {
+  float a = std::min(std::abs(v), 448.f);
+  int e = std::max(-6, std::ilogb(a));
+  return std::copysign(std::ldexp(std::nearbyint(std::ldexp(a, 3 - e)), e - 3),
+                       v);
+}
+Ids best(const Vec& v, size_t n) {
+  Ids ids(v.size());
+  std::iota(ids.begin(), ids.end(), 0);
+  n = std::min(n, v.size());
+  if (!std::all_of(v.begin(), v.end(),
+                   [](float f) { return std::isfinite(f); }))
+    throw std::runtime_error("nonfinite scores");
+  std::partial_sort(
+      ids.begin(), ids.begin() + n, ids.end(),
+      [&](auto a, auto b) { return v[a] == v[b] ? a < b : v[a] > v[b]; });
+  ids.resize(n);
+  return ids;
+}
+Vec Engine::project(const Str& name, const Vec& x) {
+  auto& t = weights.at(name + ".weight");
+  auto s = weights.tensors.find(name + ".qscale_weight");
+  if (t.cols != x.size() || t.bytes != 2 * t.rows * t.cols)
+    throw std::runtime_error("shape mismatch: " + name);
+  Vec y = s == weights.tensors.end()
+              ? gpu.dense(t.ptr, nullptr, int(t.rows), x)
+              : gpu.dense(t.ptr, reinterpret_cast<const float*>(s->second.ptr),
+                          int(t.rows), quant(x));
+  if (name != "output" && !name.ends_with(".gate"))
+    for (float& v : y)
+      v = bf(v);
+  return y;
+}
+Vec Engine::logits(const State& st) {
+  if (!st.p->position)
+    throw std::runtime_error("empty frontier");
+  return project("output", Vec(st.p->frontier, st.p->frontier + dim));
+}
+Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
+  auto q = project(p + "wq", x), k = project(p + "wk", x),
+       v = project(p + "wv", x), gate = project(p + "wo_gate", x);
+  auto decay = project(p + "w_decay", x), beta = project(p + "w_beta", x);
+  auto a = load(weights.at(p + "decay.A_log"), 24),
+       bias = load(weights.at(p + "decay.dt_bias"), 24),
+       w = load(weights.at(p + "o_norm.weight"), 1536);
+  size_t offset = 0;
+  auto conv = [&](Vec& z, const Str& name) {
+    auto f = load(weights.at(p + name + "_conv1d.weight"), z.size() * 4);
+    for (size_t i = 0; i < z.size(); i++) {
+      float sum = z[i] * f[4 * i + 3];
+      for (int j = 0; j < 3; j++)
+        sum += unpack(state.conv[(pos + j) % 3][offset + i]) * f[4 * i + j];
+      state.conv[pos % 3][offset + i] = pack(z[i]);
+      z[i] = bf(sum * sig(sum));
+    }
+    offset += z.size();
+  };
+  conv(q, "q");
+  conv(k, "k");
+  conv(v, "v");
+  Vec out(1536);
+  for (int h = 0; h < 24; h++) {
+    float d = decay[h] + bias[h];
+    float retain =
+        std::exp(-std::exp(a[h]) *
+                 (std::max(d, 0.f) + std::log1p(std::exp(-std::abs(d)))));
+    auto* query = q.data() + 128 * h;
+    unit(query, 128);
+    for (int j = 3 * h; j < 3 * h + 3; j++) {
+      auto key = k.data() + j * 128;
+      unit(key, 128);
+    }
+    for (int r = 0; r < 64; r++) {
+      auto& mem = state.matrix[h][r];
+      for (float& elem : mem)
+        elem *= retain;
+      for (int j = 3 * h; j < 3 * h + 3; j++) {
+        auto key = k.data() + 128 * j;
+        float delta = sig(beta[j]) * (v[64 * j + r] - dot(key, mem, 128));
+        for (int i = 0; i < 128; i++)
+          mem[i] += delta * key[i];
+      }
+      int i = h * 64 + r;
+      out[i] =
+          bf(dot(query, mem, 128) / std::sqrt(128.f)) * gate[i] * sig(gate[i]);
+    }
+    norm(out.data() + 64 * h, 64, w.data() + 64 * h);
+  }
+  return project(p + "wo", out);
+}
+Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
+  size_t pos = st.p->position;
+  auto& row = st.rows.at(pos).layers[layer];
+  auto q = project(p + "wq", x), k = project(p + "wk", x),
+       v = project(p + "wv", x);
+  for (int i = 0; i < 2; ++i) {
+    put(row, i, &k[128 * i]);
+    put(row, i + 2, &v[128 * i]);
+  }
+  auto prefix = p + "indexer.";
+  auto ln = [&](Vec& z, Str key) {
+    auto w = load(weights.at(prefix + key + ".weight"), z.size()),
+         b = load(weights.at(prefix + key + ".bias"), z.size());
+    norm(z.data(), z.size(), w.data(), b.data());
+  };
+  auto ik = project(prefix + "wk", x);
+  ln(ik, "k_norm");
+  put(row, 4, ik.data());
+  Ids ids(pos + 1);
+  std::iota(ids.begin(), ids.end(), 0);
+  if (pos >= 2048) {
+    auto in = x;
+    ln(in, "q_input_norm");
+    auto iq = quant(project(prefix + "wq_b", in), 128),
+         wt = project(prefix + "weights_proj", x);
+    Vec scores(pos + 1);
+    for (size_t i = 0; i <= pos; i++) {
+      auto& r = st.rows[i].layers[layer];
+      float key[128];
+      for (int j = 0; j < 128; j++)
+        key[j] = get(r, 4, j);
+      for (int h = 0; h < 4; h++)
+        scores[i] += wt[h] * std::max(0.f, dot(key, iq.data() + 128 * h, 128));
+    }
+    ids = best(scores, 2048);
+  }
+  Vec out(4096), scores(ids.size());
+  Vec keys(256 * ids.size()), values(keys.size());
+  for (size_t i = 0; i < ids.size(); i++) {
+    auto& r = st.rows[ids[i]].layers[layer];
+    for (int j = 0; j < 256; j++) {
+      keys[256 * i + j] = get(r, j / 128, j % 128);
+      values[256 * i + j] = get(r, 2 + j / 128, j % 128);
+    }
+  }
+  for (int h = 0; h < 16; h++) {
+    for (size_t i = 0; i < ids.size(); i++)
+      scores[i] = dot(q.data() + 256 * h, keys.data() + 256 * i, 256) / 16;
+    float m = *std::max_element(scores.begin(), scores.end()), s = 0;
+    for (float& a : scores) {
+      a = std::exp(a - m);
+      s += a;
+    }
+    for (size_t i = 0; i < ids.size(); i++)
+      for (int j = 0; j < 256; j++)
+        out[h * 256 + j] += scores[i] * values[i * 256 + j];
+    for (int j = 0; j < 256; j++)
+      out[h * 256 + j] = bf(out[h * 256 + j] / s);
+  }
+  return project(p + "wo", out);
+}
+Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
+  auto scores = project(p + "gate", shortcut), keys = scores;
+  auto biases =
+      reinterpret_cast<const float*>(weights.at(p + "router_biases").ptr);
+  for (int i = 0; i < 512; i++) {
+    scores[i] = sig(scores[i]);
+    keys[i] = scores[i] + biases[i];
+  }
+  auto ids = best(keys, 10);
+  float total = 0;
+  for (auto id : ids)
+    total += scores[id];
+  auto down = quant(project(p + "routed_expert_down_proj", shortcut));
+  Vec mix(768);
+  for (auto id : ids) {
+    auto e = p + "experts." + std::to_string(id) + ".";
+    auto apply = [&](const Str& n, const Vec& z) {
+      auto& t = weights.at(e + n + ".weight");
+      auto& s = weights.at(e + n + ".weight_scale");
+      if (t.cols * 2 != z.size() || s.bytes != t.bytes / 16)
+        throw std::runtime_error("expert dimensions");
+      return gpu.expert(t.ptr, s.ptr, int(t.rows), z);
+    };
+    auto f = apply("w1", down);
+    for (auto& a : f)
+      a = bf(a);
+    activate(f, true);
+    auto y = apply("w2", quant(f));
+    float factor = 3.16f * scores[id] / total;
+    for (int i = 0; i < 768; i++)
+      mix[i] += factor * y[i];
+  }
+  for (auto& a : mix)
+    a = bf(a);
+  auto w = load(weights.at(p + "routed_expert_norm.weight"), 768);
+  norm(mix.data(), 768, w.data());
+  auto routed = project(p + "routed_expert_up_proj", mix);
+  auto shared = project(p + "shared_experts.w1", x);
+  activate(shared);
+  shared = project(p + "shared_experts.w2", shared);
+  for (size_t i = 0; i < dim; i++)
+    shared[i] = bf(shared[i] + routed[i]);
+  return shared;
+}
+void Engine::step(State& st, uint32_t id, const std::function<bool()>& cancel) {
+  size_t pos = st.p->position;
+  if (pos >= st.rows.size() || id >= vocab)
+    throw std::invalid_argument("invalid token/context");
+  auto embed = load(weights.at("tok_embeddings.weight"), dim, id * dim);
+  std::array<Vec, 3> residual{embed, embed, embed};
+  auto read = [&](const Str& r, const Str& n) {
+    auto a = load(weights.at(r + ".read_logit"), 3);
+    auto w = load(weights.at(n + ".weight"), dim);
+    Vec z(dim);
+    for (int j = 0; j < 3; j++) {
+      float f = sig(a[j]);
+      for (size_t i = 0; i < dim; i++)
+        z[i] += f * residual[j][i];
+    }
+    norm(z.data(), dim, w.data());
+    return z;
+  };
+  auto write = [&](const Str& p, const Vec& update) {
+    auto a = load(weights.at(p + ".writer.write_logit"), 3),
+         b = load(weights.at(p + ".writer.discount.retention_logit"), 3);
+    for (int j = 0; j < 3; j++) {
+      float f = 2 * sig(a[j]), d = 1 - .1f * sig(-b[j]);
+      for (size_t i = 0; i < dim; i++)
+        residual[j][i] = bf(residual[j][i] * d + f * update[i]);
+    }
+  };
+  int linear = 0, attn = 0;
+  for (auto block : blocks) {
+    if (cancel && cancel())
+      throw std::runtime_error("NemoChonk execution cancelled");
+    auto p = "layers." + std::to_string(block.mixer) + ".";
+    auto x = read(p + "attention_connection.reader", p + "attention_norm");
+    Vec shortcut;
+    if (block.ffn == 'E')
+      shortcut = read(p + "shortcut_moe_reader", p + "shortcut_moe_pre_norm");
+    auto y = block.kind == 'M'
+                 ? gdp(st.p->gdp[linear++], p + "attention.", x, pos)
+                 : sparse(st, attn++, p + "attention.", x);
+    write(p + "attention_connection", y);
+    if (!block.ffn)
+      continue;
+    if (block.ffn == '-')
+      p = "layers." + std::to_string(block.mixer + 1) + ".";
+    x = read(p + "ffn_connection.reader", p + "ffn_norm");
+    if (block.ffn == 'E')
+      y = moe(p, x, shortcut);
+    else {
+      y = project(p + "ffn.ffn.w1", x);
+      activate(y);
+      y = project(p + "ffn.ffn.w2", y);
+    }
+    write(p + "ffn_connection", y);
+  }
+  auto z = read("wide_residual_readout", "norm");
+  std::copy(z.begin(), z.end(), st.p->frontier);
+  st.p->position++;
+}
+}  // namespace nano
