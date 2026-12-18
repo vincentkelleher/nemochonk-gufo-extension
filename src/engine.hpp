@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 #include <functional>
 #include <span>
 
@@ -68,7 +69,13 @@ struct Engine {
   double last_gdp_ms = 0, last_sparse_ms = 0, last_moe_ms = 0;
   double last_read_ms = 0, last_write_ms = 0;
   std::vector<Block> blocks = compile(pattern);
-  explicit Engine(const Path& root) : weights(root) {}
+  explicit Engine(const Path& root) : weights(root) {
+    // Ship the staged-fetch dense GEMV by default: it is bit-identical to the
+    // strided path (verified per shape and on the full trace) and 7% faster
+    // end-to-end. NEMOCHONK_VECTOR_GEMV=0 falls back if a host shows otherwise.
+    const char* v = std::getenv("NEMOCHONK_VECTOR_GEMV");
+    gpu.set_vector_gemv(!v || v[0] != '0');
+  }
   void step(State&, uint32_t, const std::function<bool()>&);
   // Advance `ids.size()` tokens as one tile: layers outer, tokens inner.
   //
