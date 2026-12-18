@@ -33,6 +33,11 @@ struct DeviceCounters {
   size_t launches = 0;
   size_t h2d_calls = 0, h2d_bytes = 0;
   size_t d2h_calls = 0, d2h_bytes = 0;
+  // Expert cache behaviour. A correct bounded cache leaves both at their
+  // steady-state value: no device allocation and no eviction once the working
+  // set is resident.
+  size_t expert_mallocs = 0;
+  size_t expert_evictions = 0;
 };
 struct Device {
   struct Storage;
@@ -55,6 +60,7 @@ struct Device {
   size_t expert_cached_bytes() const;
   // Total slab the device reserved for packed expert weights. The full
   // working set is 44.6 GiB; anything less means experts are re-uploaded.
+  // working set is 44.6 GiB; anything less means experts are recycled.
   size_t expert_slab_capacity() const;
 };
 }  // namespace nano

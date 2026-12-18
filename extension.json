@@ -32,8 +32,14 @@
   {
    "name": "--nano-grouped-experts",
    "type": "boolean",
-   "commands": ["serve", "bench", "prompt"],
-   "providers": ["nemochonk-nano"],
+   "commands": [
+    "serve",
+    "bench",
+    "prompt"
+   ],
+   "providers": [
+    "nemochonk-nano"
+   ],
    "help": "Keep the ten routed expert activations on GPU (experimental)"
   }
  ],
@@ -64,59 +70,101 @@
   },
   "nemochonk_routed_test": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_callsweep": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_cpubench": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_expertio": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_expertconv": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_moebreakdown": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_h2dprobe": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_moeinternals": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_gdpbreakdown": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_recurrence": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_longctx": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_dequant": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_sparseinner": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_attention": {
    "role": "test",
-   "requires": ["testing", "hip"]
+   "requires": [
+    "testing",
+    "hip"
+   ]
   },
   "nemochonk_bwbench": {
    "role": "test",
@@ -133,6 +181,13 @@
    ]
   },
   "nemochonk_forward_test": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  },
+  "nemochonk_residency_test": {
    "role": "test",
    "requires": [
     "testing",
