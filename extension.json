@@ -102,6 +102,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_longctx": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
