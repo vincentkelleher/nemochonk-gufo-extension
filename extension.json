@@ -114,6 +114,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_attention": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
