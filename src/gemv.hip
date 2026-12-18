@@ -656,6 +656,22 @@ struct Device::Storage {
   std::vector<size_t> lru_prev, lru_next;
   std::vector<char> lru_linked;
   std::unordered_map<const void*, size_t> experts;
+  // Cached batched-GEMV descriptors. GDP (6 jobs), sparse wq/wk/wv (3) and the
+  // MoE gate/down pair (2) issue the identical job list every token: same
+  // weight pointers, same shapes, same shared activation. Rebuilding the
+  // seven per-job metadata tables and re-uploading the same activation once
+  // per job cost 188 redundant activation copies and 420 table uploads per
+  // token (BANDWIDTH-AUDIT.md); with the tables built once the same `mvBatch`
+  // kernel measured 24.92 -> 22.23 ms (GDP) and 4.03 -> 2.34 ms (gate/down)
+  // with bit-identical outputs.
+  struct GemvCache {
+    std::vector<GemvJob> jobs;  // signature: pointers and shapes must match
+    Buffer tab_w, tab_s, tab_x, tab_y, tab_cols, tab_offs, tab_exp;
+    const void* in_p = nullptr;  // pooled buffers must not have moved
+    const void* out_p = nullptr;
+    size_t in_cap = 0, out_cap = 0, total_rows = 0, cols = 0;
+  };
+  std::vector<GemvCache> gemv_cache;
 
   static constexpr size_t align_slot = 256;
   static size_t round_slot(size_t n) {
@@ -1180,6 +1196,13 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
     return out;
   auto& b = *buffers;
   const size_t njobs = jobs.size();
+  // A shared activation means every job reads the same vector: upload it once
+  // and point every job's `x` at the same device address, instead of one copy
+  // per job. Mixed-width job lists keep the legacy per-job layout.
+  const bool shared_x =
+      std::all_of(jobs.begin(), jobs.end(), [&](const GemvJob& j) {
+        return j.x == jobs[0].x && j.cols == jobs[0].cols && !j.expert;
+      });
   size_t total_rows = 0, total_in = 0;
   for (auto& j : jobs) {
     total_rows += j.rows;
@@ -1189,82 +1212,173 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
   // decode loop allocates nothing.
   b.ensure(b.p_in, b.p_in_n, total_in, 4);
   b.ensure(b.p_out, b.p_out_n, total_rows, 4);
-  b.ensure(b.p_w, b.p_w_n, njobs, sizeof(void*));
-  b.ensure(b.p_s, b.p_s_n, njobs, sizeof(void*));
-  b.ensure(b.p_x, b.p_x_n, njobs, sizeof(void*));
-  b.ensure(b.p_y, b.p_y_n, njobs, sizeof(void*));
-  b.ensure(b.p_exp, b.p_exp_n, njobs, sizeof(int));
 
-  std::vector<const void*> hw(njobs), hs(njobs), hx(njobs), hy(njobs);
-  std::vector<int> hcols(njobs), hoffs(njobs), hexperts(njobs);
+  // Cached descriptor fast path. GDP, sparse wq/wk/wv and gate/down issue the
+  // same job list every token; when the signature matches a cached entry and
+  // the pooled buffers have not moved, only the activation upload and the
+  // kernel launch remain. The `mvBatch` geometry is identical, so results are
+  // bit-identical by construction. Any mismatch rebuilds the tables.
+  Device::Storage::GemvCache* hit = nullptr;
+  if (shared_x) {
+    for (auto& c : b.gemv_cache) {
+      if (c.jobs.size() == njobs && c.in_p == b.p_in.p &&
+          c.out_p == b.p_out.p && c.in_cap == b.p_in_n &&
+          c.out_cap == b.p_out_n && c.total_rows == total_rows &&
+          c.cols == jobs[0].cols) {
+        bool same = true;
+        for (size_t i = 0; i < njobs && same; i++)
+          same = c.jobs[i].w == jobs[i].w && c.jobs[i].rows == jobs[i].rows &&
+                 c.jobs[i].cols == jobs[i].cols;
+        if (same) {
+          hit = &c;
+          break;
+        }
+      }
+    }
+  }
+  // Resolve every dense weight to its cached device address once; the entry
+  // is permanent, so the resolved `w` is stable across calls and cacheable.
   std::vector<Buffer> keep;
-  size_t in_off = 0, out_off = 0;
-  for (size_t i = 0; i < njobs; i++) {
-    auto& j = jobs[i];
-    check(hipMemcpy(static_cast<std::byte*>(b.p_in.p) + in_off * 4, j.x,
-                    j.cols * 4, hipMemcpyHostToDevice));
+  auto resolve = [&](const GemvJob& j) -> std::pair<const void*, const void*> {
     const void* w = nullptr;
     const void* sc = nullptr;
     if (j.expert) {
       const size_t data_bytes = j.rows * j.cols / 2;
       const auto* base = static_cast<const std::byte*>(
           b.stage_expert(j.w, j.scale, data_bytes, keep));
-      w = base;
-      sc = base + data_bytes;
-    } else {
-      auto it = b.dense.find(j.w);
-      if (it == b.dense.end()) {
-        const size_t n = j.rows * j.cols;
-        auto [e, ok] = b.dense.try_emplace(j.w, 2 * n);
-        e->second.upload(j.w, n * 2);
-        if (j.scale) {
-          Buffer gscale(n / 32 * 4);
-          gscale.upload(j.scale, n / 32 * 4);
-          scale_weights<<<unsigned((n + 255) / 256), 256>>>(
-              static_cast<uint16_t*>(e->second.p),
-              static_cast<float*>(gscale.p), int(n));
-          check(hipGetLastError());
-          keep.push_back(std::move(gscale));
-        }
-        b.bytes += 2 * n;
-        it = e;
-      }
-      w = it->second.p;
+      return {base, base + data_bytes};
     }
-    hw[i] = w;
-    hs[i] = sc;
-    hx[i] = static_cast<std::byte*>(b.p_in.p) + in_off * 4;
-    hy[i] = static_cast<std::byte*>(b.p_out.p) + out_off * 4;
-    hcols[i] = int(j.cols);
-    hoffs[i] = int(out_off);
-    hexperts[i] = j.expert ? 1 : 0;
-    in_off += j.cols;
-    out_off += j.rows;
+    auto it = b.dense.find(j.w);
+    if (it == b.dense.end()) {
+      const size_t n = j.rows * j.cols;
+      auto [e, ok] = b.dense.try_emplace(j.w, 2 * n);
+      e->second.upload(j.w, n * 2);
+      if (j.scale) {
+        Buffer gscale(n / 32 * 4);
+        gscale.upload(j.scale, n / 32 * 4);
+        scale_weights<<<unsigned((n + 255) / 256), 256>>>(
+            static_cast<uint16_t*>(e->second.p), static_cast<float*>(gscale.p),
+            int(n));
+        check(hipGetLastError());
+        keep.push_back(std::move(gscale));
+      }
+      b.bytes += 2 * n;
+      it = e;
+    }
+    w = it->second.p;
+    return std::pair{w, sc};
+  };
+
+  const void *tab_w, *tab_s, *tab_x, *tab_y, *tab_cols, *tab_offs, *tab_exp;
+  if (hit) {
+    tab_w = hit->tab_w.p;
+    tab_s = hit->tab_s.p;
+    tab_x = hit->tab_x.p;
+    tab_y = hit->tab_y.p;
+    tab_cols = hit->tab_cols.p;
+    tab_offs = hit->tab_offs.p;
+    tab_exp = hit->tab_exp.p;
+    // One activation upload, one launch, one download: the round trips the
+    // cached path still owns.
+    b.counters.launches += 1;
+    b.counters.h2d_calls += 1;
+    b.counters.h2d_bytes += jobs[0].cols * 4;
+    b.counters.d2h_calls += 1;
+    b.counters.d2h_bytes += total_rows * 4;
+  } else {
+    std::vector<const void*> hw(njobs), hs(njobs), hx(njobs), hy(njobs);
+    std::vector<int> hcols(njobs), hoffs(njobs), hexperts(njobs);
+    size_t in_off = 0, out_off = 0;
+    for (size_t i = 0; i < njobs; i++) {
+      auto& j = jobs[i];
+      if (!shared_x) {
+        check(hipMemcpy(static_cast<std::byte*>(b.p_in.p) + in_off * 4, j.x,
+                        j.cols * 4, hipMemcpyHostToDevice));
+        hx[i] = static_cast<std::byte*>(b.p_in.p) + in_off * 4;
+        in_off += j.cols;
+      }
+      auto [w, sc] = resolve(j);
+      hw[i] = w;
+      hs[i] = sc;
+      hy[i] = static_cast<std::byte*>(b.p_out.p) + out_off * 4;
+      hcols[i] = int(j.cols);
+      hoffs[i] = int(out_off);
+      hexperts[i] = j.expert ? 1 : 0;
+      out_off += j.rows;
+    }
+    b.ensure(b.p_w, b.p_w_n, njobs, sizeof(void*));
+    b.ensure(b.p_s, b.p_s_n, njobs, sizeof(void*));
+    b.ensure(b.p_x, b.p_x_n, njobs, sizeof(void*));
+    b.ensure(b.p_y, b.p_y_n, njobs, sizeof(void*));
+    b.ensure(b.p_exp, b.p_exp_n, njobs, sizeof(int));
+    if (shared_x) {
+      // The pooled buffers may have been re-ensured above; capture addresses
+      // after all growth.
+      hx.assign(njobs, b.p_in.p);
+    }
+    b.p_w.upload(hw.data(), sizeof(void*) * njobs);
+    b.p_s.upload(hs.data(), sizeof(void*) * njobs);
+    b.p_x.upload(hx.data(), sizeof(void*) * njobs);
+    b.p_y.upload(hy.data(), sizeof(void*) * njobs);
+    b.p_exp.upload(hexperts.data(), sizeof(int) * njobs);
+    Buffer dcols(sizeof(int) * njobs), doffs(sizeof(int) * njobs);
+    dcols.upload(hcols.data(), sizeof(int) * njobs);
+    doffs.upload(hoffs.data(), sizeof(int) * njobs);
+    tab_w = b.p_w.p;
+    tab_s = b.p_s.p;
+    tab_x = b.p_x.p;
+    tab_y = b.p_y.p;
+    tab_cols = dcols.p;
+    tab_offs = doffs.p;
+    tab_exp = b.p_exp.p;
+    // Count this launch. `gemv`/`mvBatch` did not increment `launches` at all,
+    // so the counter could not see the saving from batching the projections
+    // through this path. Count the batch as one launch, matching what it
+    // replaces in round-trip terms.
+    b.counters.launches += 1;
+    b.counters.h2d_calls += shared_x ? 1 : njobs;
+    b.counters.h2d_bytes += total_in * 4;
+    b.counters.d2h_calls += 1;
+    b.counters.d2h_bytes += total_rows * 4;
+    if (shared_x) {
+      // Keep the temporary tables alive for this call and remember a signature
+      // for the fast path. Bounded: GDP, sparse and gate/down give 3 entries.
+      b.gemv_cache.push_back(Device::Storage::GemvCache{});
+      auto& c = b.gemv_cache.back();
+      c.jobs = jobs;
+      c.tab_w = std::move(b.p_w);
+      c.tab_s = std::move(b.p_s);
+      c.tab_x = std::move(b.p_x);
+      c.tab_y = std::move(b.p_y);
+      c.tab_exp = std::move(b.p_exp);
+      c.tab_cols = std::move(dcols);
+      c.tab_offs = std::move(doffs);
+      c.in_p = b.p_in.p;
+      c.out_p = b.p_out.p;
+      c.in_cap = b.p_in_n;
+      c.out_cap = b.p_out_n;
+      c.total_rows = total_rows;
+      c.cols = jobs[0].cols;
+      // The pooled handles were moved-from: drop them so the next call
+      // re-ensures fresh buffers rather than reusing stale pointers.
+      b.p_w = Buffer();
+      b.p_s = Buffer();
+      b.p_x = Buffer();
+      b.p_y = Buffer();
+      b.p_exp = Buffer();
+      b.p_w_n = b.p_s_n = b.p_x_n = b.p_y_n = b.p_exp_n = 0;
+    }
+    (void)keep;
   }
-  // Upload the per-job pointer and integer tables into the pooled buffers.
-  b.p_w.upload(hw.data(), sizeof(void*) * njobs);
-  b.p_s.upload(hs.data(), sizeof(void*) * njobs);
-  b.p_x.upload(hx.data(), sizeof(void*) * njobs);
-  b.p_y.upload(hy.data(), sizeof(void*) * njobs);
-  b.p_exp.upload(hexperts.data(), sizeof(int) * njobs);
-  Buffer dcols(sizeof(int) * njobs), doffs(sizeof(int) * njobs);
-  dcols.upload(hcols.data(), sizeof(int) * njobs);
-  doffs.upload(hoffs.data(), sizeof(int) * njobs);
-  // Count this launch. `gemv`/`mvBatch` did not increment `launches` at all, so
-  // the counter could not see the saving from batching the projections through
-  // this path - it reported the same 181/token before and after. Count the
-  // batch as one launch, matching what it replaces in round-trip terms.
-  b.counters.launches += 1;
-  b.counters.h2d_calls += njobs;  // one activation upload per job
-  b.counters.h2d_bytes += total_in * 4;
-  b.counters.d2h_calls += 1;  // one result download for the whole batch
-  b.counters.d2h_bytes += total_rows * 4;
+  // Shared activation: one upload serves every job.
+  if (shared_x)
+    b.p_in.upload(jobs[0].x, jobs[0].cols * 4);
   mvBatch<<<unsigned(total_rows), 128>>>(
-      static_cast<const void* const*>(b.p_w.p),
-      static_cast<const uint8_t* const*>(b.p_s.p),
-      static_cast<const float* const*>(b.p_x.p),
-      static_cast<float* const*>(b.p_y.p), static_cast<const int*>(dcols.p),
-      static_cast<const int*>(doffs.p), static_cast<const int*>(b.p_exp.p),
+      static_cast<const void* const*>(tab_w),
+      static_cast<const uint8_t* const*>(tab_s),
+      static_cast<const float* const*>(tab_x),
+      static_cast<float* const*>(tab_y), static_cast<const int*>(tab_cols),
+      static_cast<const int*>(tab_offs), static_cast<const int*>(tab_exp),
       int(njobs));
   check(hipGetLastError());
   std::vector<float> all(total_rows);
