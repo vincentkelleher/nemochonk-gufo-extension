@@ -142,6 +142,7 @@ __global__ void mvBatch(const void* const* ws, const uint8_t* const* scales,
 }
 }  // namespace
 struct Device::Storage {
+  DeviceCounters counters;
   static constexpr size_t input_floats = 12288, output_floats = 262144;
   static_assert(latent * ranks <= input_floats &&
                 hidden * ranks <= output_floats);
@@ -195,13 +196,18 @@ struct Device::Storage {
                       hipMemcpyHostToDevice));
       it = experts.emplace(w, Slot{slab_used}).first;
       slab_used += need;
+      counters.h2d_calls += 2;
+      counters.h2d_bytes += need;
     }
     if (it != experts.end())
       return static_cast<std::byte*>(slab.p) + it->second.off;
+    // Slab exhausted: this expert is copied into a throwaway buffer every call.
     keep.emplace_back(data_bytes + data_bytes / 16);
     keep.back().upload(w, data_bytes);
     check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes, scale,
                     data_bytes / 16, hipMemcpyHostToDevice));
+    counters.h2d_calls += 2;
+    counters.h2d_bytes += data_bytes + data_bytes / 16;
     return keep.back().p;
   }
 };
@@ -268,6 +274,15 @@ size_t Device::resident() const {
 }
 size_t Device::expert_cached_bytes() const {
   return buffers->slab_used;
+}
+size_t Device::expert_slab_capacity() const {
+  return buffers->slab_capacity;
+}
+const DeviceCounters& Device::counters() const {
+  return buffers->counters;
+}
+void Device::reset_counters() {
+  buffers->counters = DeviceCounters{};
 }
 Vec Device::dense(const void* w, const float* s, size_t rows, const Vec& x) {
   auto& b = *buffers;

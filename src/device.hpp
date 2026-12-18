@@ -27,11 +27,20 @@ struct ExpertPair {
 };
 using ExpertPairs = std::array<ExpertPair, 10>;
 Vec routed_tables();
+// Boundary counters for diagnosing where a token's time goes. Cheap; the
+// steady-state decode loop does not reset them unless asked.
+struct DeviceCounters {
+  size_t launches = 0;
+  size_t h2d_calls = 0, h2d_bytes = 0;
+  size_t d2h_calls = 0, d2h_bytes = 0;
+};
 struct Device {
   struct Storage;
   std::unique_ptr<Storage> buffers;
   Device();
   explicit Device(size_t slab_bytes);
+  const DeviceCounters& counters() const;
+  void reset_counters();
   Vec routed(const ExpertPairs& weights, const Vec& x);
   ~Device();
   // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
@@ -44,5 +53,8 @@ struct Device {
   std::vector<Vec> gemv(const std::vector<GemvJob>& jobs);
   size_t resident() const;
   size_t expert_cached_bytes() const;
+  // Total slab the device reserved for packed expert weights. The full
+  // working set is 44.6 GiB; anything less means experts are re-uploaded.
+  size_t expert_slab_capacity() const;
 };
 }  // namespace nano

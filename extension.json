@@ -66,6 +66,18 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_callsweep": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
+  "nemochonk_cpubench": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
+  "nemochonk_expertio": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
