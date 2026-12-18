@@ -164,4 +164,100 @@ int main(int argc, char** argv) {
                 << '\n';
     }
   }
+  // Is the ~70 GB/s above real, or is a 30 MiB working set simply fitting in
+  // this device's 32 MB Infinity Cache? The engine reaches only 35.3 GB/s on
+  // the same kernel and shapes (0.89 ms/layer with 28,672 matrices spread over
+  // a 47 GiB slab), and the whole question of whether the MoE stage has 21
+  // ms/token of recoverable headroom turns on which number is physical.
+  //
+  // This cycles a 1.2 GiB pool so nothing can be cached, and compares against
+  // the single hot set. If cold matches hot, the in-engine deficit is a real
+  // defect worth attacking. If cold collapses toward 35 GB/s, then scattered
+  // 3 MiB reads are simply slower than a contiguous stream and the in-engine
+  // figure is the achievable one.
+  if (argc > 1 && std::string(argv[1]) == "cache") {
+    constexpr int sets = 40;  // 40 x 30 MiB = 1.2 GiB, 37x the L3
+    std::vector<uint8_t> big(20 * n * sets), bs(big.size() / 16);
+    unsigned rng2 = 97;
+    for (auto& byte : big) {
+      rng2 = 1664525u * rng2 + 1013904223u;
+      byte = rng2 >> 24;
+    }
+    for (size_t i = 0; i < bs.size(); ++i)
+      bs[i] = 116 + (i % 7);
+    std::vector<ExpertPairs> pool(sets);
+    for (int s = 0; s < sets; ++s)
+      for (size_t i = 0; i < 10; ++i) {
+        size_t off = size_t(s) * 20 * n + 2 * i * n;
+        pool[s][i] = {big.data() + off, bs.data() + off / 16,
+                      big.data() + off + n, bs.data() + (off + n) / 16};
+      }
+    // Slab must hold the whole pool: stage_expert places each matrix
+    // permanently and never recycles.
+    Device cold(1300ULL << 20);
+    const double gb = 30.0 * 1024 * 1024 / 1e9;
+    auto timed = [&](const char* label, auto&& fn) {
+      fn();  // warm
+      std::vector<double> v;
+      for (int rep = 0; rep < 5; ++rep) {
+        const auto t = std::chrono::steady_clock::now();
+        fn();
+        v.push_back(std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - t)
+                        .count() /
+                    sets);
+      }
+      std::sort(v.begin(), v.end());
+      std::printf("%-22s %8.3f ms/set  %6.1f GB/s\n", label, v[v.size() / 2],
+                  gb / (v[v.size() / 2] / 1000) / 1e9 * 1e9);
+    };
+    timed("hot (same set)", [&] {
+      for (int s = 0; s < sets; ++s)
+        (void)cold.routed(pool[0], x);
+    });
+    timed("cold (1.2 GiB pool)", [&] {
+      for (int s = 0; s < sets; ++s)
+        (void)cold.routed(pool[s], x);
+    });
+    // The engine's real shape: 28 MoE layers x 10 experts, all resident, read
+    // once per token. That is 840 MiB touched per token from a slab far larger
+    // than L3, and it is the figure to reproduce - 52.5 GB/s above is
+    // still 1.5x better than the 35.3 the engine measures, so something about
+    // the engine's access pattern (not the kernel) accounts for the difference.
+    constexpr int layers = 28;  // 28 x 30 MiB = 840 MiB
+    std::vector<uint8_t> sl(20 * n * layers), ss(sl.size() / 16);
+    for (auto& b2 : sl) {
+      rng2 = 1664525u * rng2 + 1013904223u;
+      b2 = rng2 >> 24;
+    }
+    for (size_t i = 0; i < ss.size(); ++i)
+      ss[i] = 116 + (i % 7);
+    std::vector<ExpertPairs> lay(layers);
+    for (int s = 0; s < layers; ++s)
+      for (size_t i = 0; i < 10; ++i) {
+        size_t off = size_t(s) * 20 * n + 2 * i * n;
+        lay[s][i] = {sl.data() + off, ss.data() + off / 16, sl.data() + off + n,
+                     ss.data() + (off + n) / 16};
+      }
+    Device tslab(900ULL << 20);
+    const double gbt = 840.0 * 1024 * 1024 / 1e9;
+    std::vector<double> v;
+    auto once = [&] {
+      for (int s = 0; s < layers; ++s)
+        (void)tslab.routed(lay[s], x);
+    };
+    once();
+    for (int rep = 0; rep < 5; ++rep) {
+      const auto t = std::chrono::steady_clock::now();
+      once();
+      v.push_back(std::chrono::duration<double, std::milli>(
+                      std::chrono::steady_clock::now() - t)
+                      .count());
+    }
+    std::sort(v.begin(), v.end());
+    std::printf("%-22s %8.3f ms/token %6.1f GB/s\n", "28 layers (engine shape)",
+                v[v.size() / 2], gbt / (v[v.size() / 2] / 1000) / 1e9 * 1e9);
+    std::printf("pool resident %.1f MiB, slab %.1f MiB\n",
+                double(tslab.expert_cached_bytes()) / (1 << 20), 900.0);
+  }
 }
