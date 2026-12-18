@@ -147,12 +147,15 @@ public:
       throw std::invalid_argument("invalid NemoChonk pass");
     slot.guard.BeforeOverwrite({0}, pos, pos + tokens.size());
     // Snapshot into the slot's reusable buffer rather than allocating one per
-    // call; `step` can throw on cancellation or a bad token and the token must
-    // then leave no trace.
+    // call; the pass can throw on cancellation or a bad token and must then
+    // leave no trace.
     *slot.rollback = *state.p;
     try {
-      for (auto id : tokens)
-        model.step(state, id, s.cancel);
+      // One tile rather than a token loop, so the batched path is the
+      // production path. `Engine::prefill` is currently a loop over `step` and
+      // is bit-identical to it at every width (tests/prefillparity.cpp); the
+      // batching work lands behind this seam.
+      model.prefill(state, tokens, s.cancel);
     } catch (...) {
       state.p.swap(slot.rollback);
       throw;

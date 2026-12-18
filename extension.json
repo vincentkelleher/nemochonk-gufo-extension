@@ -190,6 +190,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_prefillparity": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_e2e": {
    "role": "test",
    "requires": ["testing", "hip"]

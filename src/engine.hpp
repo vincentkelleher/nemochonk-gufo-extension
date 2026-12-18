@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <span>
 
 #include "device.hpp"
 #include "nano.hpp"
@@ -69,6 +70,17 @@ struct Engine {
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);
+  // Advance `ids.size()` tokens as one tile: layers outer, tokens inner.
+  //
+  // The per-token path re-reads every weight and re-launches every kernel once
+  // per prompt token, so a prefill token costs a decode token. A tile runs each
+  // block once for all its tokens, which amortises the weight reads, the launch
+  // count and the MoE routing across the tile.
+  //
+  // State transitions stay strictly in token order: the GDP recurrence and the
+  // KV rows for token t are computed from token t-1, exactly as `step` would,
+  // so a tile of one token must be indistinguishable from one `step`.
+  void prefill(State&, std::span<const uint32_t>, const std::function<bool()>&);
   // Fill the expert slab from the whole checkpoint. Call once after
   // construction: the checkpoint is still hot in page cache from verification,
   // so this is one sequential pass instead of per-token faulting.

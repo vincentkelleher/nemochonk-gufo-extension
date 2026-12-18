@@ -9,6 +9,7 @@
 #include <functional>
 #include <mutex>
 #include <numeric>
+#include <span>
 #include <thread>
 namespace nano {
 namespace {
@@ -727,6 +728,33 @@ Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
   for (size_t i = 0; i < dim; i++)
     shared[i] = bf(shared[i] + routed[i]);
   return shared;
+}
+// Tile execution.
+//
+// A tile is a sequence of tokens advanced together. The first version of this
+// is deliberately a loop over the per-token path: it exists so the seam, the
+// checkpoint invariants and the parity test are in place before any arithmetic
+// is reordered. Every later optimisation must keep `prefill(ids)` bit-identical
+// to N calls to `step` with the same ids, and `nemochonk_prefillparity`
+// enforces it.
+//
+// The order that must be preserved, and why a naive "layers outer, tokens
+// inner" rewrite is wrong here:
+//   * GDP is recurrent. Token t's state is a function of token t-1's state, so
+//     the 32 GDP layers cannot be evaluated for all tokens at once.
+//   * The KV row for token t is written from token t's own activations, and
+//     sparse attention at token t may only see rows <= t.
+// So the tile keeps tokens outer and layers inner for the stateful blocks, and
+// the winnings come from what does not depend on the state: one embedding read,
+// one logits projection for the last token only, and - where a projection's
+// input is shared across tokens - one launch instead of one per token.
+void Engine::prefill(State& st, std::span<const uint32_t> ids,
+                     const std::function<bool()>& cancel) {
+  for (size_t i = 0; i < ids.size(); i++) {
+    if (cancel && cancel())
+      throw std::runtime_error("NemoChonk prefill cancelled");
+    step(st, ids[i], cancel);
+  }
 }
 void Engine::step(State& st, uint32_t id, const std::function<bool()>& cancel) {
   size_t pos = st.p->position;
