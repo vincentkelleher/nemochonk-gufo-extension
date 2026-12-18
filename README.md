@@ -53,6 +53,10 @@ For CPU-only contracts configure `--preset cpu-test` in a different build tree, 
 
 Use `/v1/chat/completions`, model `nemochonk-nano`, effort `low`, `high` (default) or `max`. Allow enough output tokens for both reasoning and final content. For recommended non-greedy sampling use temperature 1, top-p 1, min-p 0.005 explicitly, particularly on the CLI. This is a local development server; do not expose it publicly. Tools are requests for an application to interpret, never executed by this extension.
 
+### Experimental grouped experts
+
+`--nano-grouped-experts` opts `prompt`, `bench` and `serve` into the grouped HIP path. It runs the ten selected W1 projections, BF16 activation and group quantization, and W2 projections in three kernel launches with one output download. The CPU still selects experts and accumulates their contributions in rank order. Omit the option for the original scalar path. To test, build `nemochonk_routed_test` alongside the existing test targets. Run it without arguments for bounded synthetic bit-parity checks or with `"$MODEL" docs/evidence/trace.ids` for a matched short-context comparison on an idle GPU.
+
 ## Implementation and limits
 
 - Forty execution blocks compiled from 72 sublayers. GDP recurrence, convolutions, triple residual streams, sparse selection/attention, routing and norms are host operations. GPU kernels perform the dense and packed matrix-vector products, including the output head. Scaled projections round to E4M3 using the supplied scale; routed experts stay packed E2M1 with E8M0 scales. Arithmetic parity with Mistral's NVIDIA kernels has **not** been established.

@@ -51,3 +51,29 @@ numerator gives 62.658 GB/s. Counting only the matrices actually projected at
 short context (9,290,907,648 bytes/token, including routed scales but not folded
 dense scales) gives **61.38 GB/s, 23.98%** of 256 GB/s. This single control run
 misses 128 GB/s. It does not qualify performance or independent teacher parity.
+
+## Grouped routed experts — 2026-12-18
+
+On the balanced checkpoint above, `nemochonk_routed_test MODEL/balanced docs/evidence/trace.ids`
+ran one warmup, then scalar/grouped/grouped/scalar in one process with the router
+stopped. Same toolchain and RelWithDebInfo preset. No separate unmeasured
+advances after the prompt. The 23 prompt tokens matched in private state and
+appended KV bytes after every step, and in final logits. Each run generated the
+same 44 greedy tokens, including EOS. No new expert weights entered the slab
+during the timed repeats. This tests exact transport against our implementation,
+not teacher parity. The binary SHA-256 was
+`960ad05f556e76933226ceb8e939bc0c46e4af7fb27d0a27438579dbbd00c63a`.
+
+| Dispatch | Seconds | tok/s | Useful matrix GB/s |
+|---|---:|---:|---:|
+| scalar | 6.36900 | 6.90847 | 64.1859 |
+| grouped | 4.84697 | 9.07784 | 84.3413 |
+| grouped | 4.89015 | 8.99768 | 83.5966 |
+| scalar | 6.55913 | 6.70821 | 62.3253 |
+
+Across the two runs each, tokens divided by elapsed time rose from **6.81 to
+9.04 tok/s** (+32.8%). At 9,290,907,648 matrix bytes/token, that's **83.97 GB/s**
+(32.8% of 256 GB/s), below 128 GB/s. Do not compare this warmed test to a
+first-use sample. A separate `gufo bench --model MODEL/balanced --nano-grouped-experts -p 32 -n 16 -r 2 --temperature 0 --seed 41`
+reported pp32 9.18077 and tg16 7.55155 tok/s. That smoke run has no matched
+CLI control. Neither is a long-context or release qualification.
