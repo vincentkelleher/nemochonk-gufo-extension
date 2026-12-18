@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <gufo/ext/host_budget.hpp>
 #include <stdexcept>
 #include <unordered_map>
@@ -346,8 +347,40 @@ struct Device::Storage {
   // least-recently-used slot and reuse its bytes, so a full slab costs no
   // hipMalloc/hipFree. Keys are the checkpoint pointers, which are stable for
   // the device lifetime.
-  // Attention scratch: grown once and reused, so a decode loop allocates only
-  // on the first layer that needs a bigger key set.
+  // Pinned staging ring for weight uploads. Pageable copies from a file mapping
+  // measured 25.7 GiB/s on this box; the same bytes from pinned host memory
+  // reach 84.8 GiB/s (3.3x, tests/h2dprobe). Expert first-touch is the largest
+  // single cost in a token, so the copy mechanism matters more than the kernel.
+  // A bounded ring is used rather than pinning the 47 GiB working set, which on
+  // UMA would be a second copy of the model.
+  void* stage_pin = nullptr;
+  size_t stage_pin_bytes = 0;
+  static constexpr size_t kStageBytes = 8ULL << 20;  // one expert pair fits
+  bool ensure_pin() {
+    if (stage_pin)
+      return true;
+    if (hipHostMalloc(&stage_pin, kStageBytes, hipHostMallocDefault) !=
+        hipSuccess) {
+      stage_pin = nullptr;
+      return false;  // fall back to pageable, never fail the load
+    }
+    stage_pin_bytes = kStageBytes;
+    return true;
+  }
+  // Copy `n` bytes from host `src` into device `dst` through pinned staging
+  // when it is available and the chunk fits; otherwise plain pageable memcpy.
+  void upload_weight(void* dst, const void* src, size_t n) {
+    if (n <= stage_pin_bytes && ensure_pin()) {
+      std::memcpy(stage_pin, src, n);
+      check(hipMemcpy(dst, stage_pin, n, hipMemcpyHostToDevice));
+      return;
+    }
+    check(hipMemcpy(dst, src, n, hipMemcpyHostToDevice));
+  }
+  ~Storage() {
+    if (stage_pin)
+      (void)hipHostFree(stage_pin);
+  }
   Buffer attn_q, attn_k, attn_v, attn_o;
   size_t attn_q_n = 0, attn_k_n = 0, attn_v_n = 0, attn_o_n = 0;
   static Buffer& alloc_scratch(Buffer& buf, size_t& have, size_t need_floats) {
@@ -465,9 +498,9 @@ struct Device::Storage {
     if (!slab.p || need > slab_capacity || pool_banned) {
       // No slab, or this expert alone exceeds it: copy per call and say so.
       keep.emplace_back(need);
-      keep.back().upload(w, data_bytes);
-      check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes,
-                      scale, data_bytes / 16, hipMemcpyHostToDevice));
+      upload_weight(keep.back().p, w, data_bytes);
+      upload_weight(static_cast<std::byte*>(keep.back().p) + data_bytes, scale,
+                    data_bytes / 16);
       counters.h2d_calls += 2;
       counters.h2d_bytes += need;
       counters.expert_mallocs += 1;
@@ -484,9 +517,9 @@ struct Device::Storage {
     if (need > slot_bytes) {
       // A wider matrix than the pool was sized for: stream it, do not resize.
       keep.emplace_back(need);
-      keep.back().upload(w, data_bytes);
-      check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes,
-                      scale, data_bytes / 16, hipMemcpyHostToDevice));
+      upload_weight(keep.back().p, w, data_bytes);
+      upload_weight(static_cast<std::byte*>(keep.back().p) + data_bytes, scale,
+                    data_bytes / 16);
       counters.h2d_calls += 2;
       counters.h2d_bytes += need;
       counters.expert_mallocs += 1;
@@ -513,12 +546,11 @@ struct Device::Storage {
     const bool contiguous = static_cast<const std::byte*>(scale) ==
                             static_cast<const std::byte*>(w) + data_bytes;
     if (contiguous) {
-      check(hipMemcpy(base, w, need, hipMemcpyHostToDevice));
+      upload_weight(base, w, need);
       counters.h2d_calls += 1;
     } else {
-      check(hipMemcpy(base, w, data_bytes, hipMemcpyHostToDevice));
-      check(hipMemcpy(base + data_bytes, scale, need - data_bytes,
-                      hipMemcpyHostToDevice));
+      upload_weight(base, w, data_bytes);
+      upload_weight(base + data_bytes, scale, need - data_bytes);
       counters.h2d_calls += 2;
     }
     counters.h2d_bytes += need;
