@@ -12,7 +12,7 @@
 # Opt-in via -DNEMOCHONK_OPT3=ON. The hand-written intrinsics path is faster
 # again (~4x) but reorders the reduction and drifts 2.3e-3, which is a separate
 # numerical-fidelity decision and is not enabled by this flag.
-option(NEMOCHONK_OPT3 "Build nemochonk_nano host paths at -O3 for the scalar recurrence" OFF)
+option(NEMOCHONK_OPT3 "Build nemochonk_nano host paths at -O3 for the scalar recurrence" ON)
 
 gufo_extension_target(NAME gufo_nemochonk
   SOURCES src/extension.cpp src/checkpoint.cpp src/tokenizer.cpp

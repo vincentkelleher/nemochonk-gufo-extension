@@ -110,6 +110,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_sparseinner": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
