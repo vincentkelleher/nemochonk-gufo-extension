@@ -37,10 +37,17 @@ struct State {
   // restore.
   std::array<std::vector<Kv>, 8> indexer_rows;
   std::array<size_t, 8> indexer_valid{};
+  // Bumped whenever the staged tables are invalidated, so the device-resident
+  // history cache (keyed by the staging pointer) is re-uploaded after a
+  // rewind or restore instead of serving rows from the previous history.
+  uint64_t staging_epoch = 0;
   explicit State(size_t cap) : rows(cap) {}
   // Drop the staged rows so the next step rebuilds them from `rows`. Called
   // when the session is invalidated or restored from the cache.
-  void reset_staging() { indexer_valid.fill(0); }
+  void reset_staging() {
+    indexer_valid.fill(0);
+    ++staging_epoch;
+  }
 };
 struct Engine {
   // Declaration order matters: the expert slab is sized from the host memory

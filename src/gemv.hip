@@ -656,6 +656,59 @@ struct Device::Storage {
   std::vector<size_t> lru_prev, lru_next;
   std::vector<char> lru_linked;
   std::unordered_map<const void*, size_t> experts;
+  // Device-resident copy of a session's per-layer KV history table. Both sparse
+  // kernels (indexer scan, quantized attention) read the same `history` rows,
+  // and in steady decode only one row per layer per token is new, yet each
+  // call re-uploaded the whole table: 2 x history x 660 B per layer per token
+  // — 21.17 of 26.34 MiB/token H2D at depth 2100 (BANDWIDTH-AUDIT.md).
+  // Keyed by the host staging pointer (unique per session per layer) and an
+  // epoch the session bumps on restore/rewind; a hit appends only
+  // [cached, history) and both kernels then share one device copy.
+  // Bounded: one entry per live session-layer, each at most
+  // maxctx * 660 B = 5.2 MiB; a session restore re-uploads in full once.
+  struct HistoryEntry {
+    Buffer buf;
+    size_t cached = 0;
+    uint64_t epoch = 0;
+  };
+  std::unordered_map<const void*, HistoryEntry> history;
+  // Return a device buffer holding [0, history) rows of the caller's staging
+  // table, uploading only what is not already resident. `epoch` lets a
+  // session invalidate its entry after a rewind/restore without touching
+  // other sessions: a mismatched epoch forces a full re-upload.
+  Buffer& resolve_history(const void* key, size_t history, uint64_t epoch) {
+    // `GpuKv` mirrors the host `Kv` byte for byte (static_assert at its
+    // definition); the table is uploaded as raw bytes either way.
+    constexpr size_t kRowsMax = 8192;  // engine context cap
+    auto& e = this->history[key];
+    if (e.epoch != epoch || e.cached > history) {
+      e.cached = 0;
+      e.epoch = epoch;
+    }
+    if (e.cached == history)
+      return e.buf;
+    size_t uploaded = 0;
+    if (e.cached == 0) {
+      // First sight: size for the whole session so the device pointer is
+      // stable for its lifetime, then upload the visible prefix.
+      const size_t rows_cap = history > kRowsMax ? history : kRowsMax;
+      e.buf = Buffer(rows_cap * sizeof(GpuKv));
+      check(hipMemcpy(e.buf.p, key, history * sizeof(GpuKv),
+                      hipMemcpyHostToDevice));
+      uploaded = history;
+    } else {
+      // Steady decode: only the appended rows travel.
+      check(hipMemcpy(
+          static_cast<std::byte*>(e.buf.p) + e.cached * sizeof(GpuKv),
+          static_cast<const std::byte*>(key) + e.cached * sizeof(GpuKv),
+          (history - e.cached) * sizeof(GpuKv), hipMemcpyHostToDevice));
+      uploaded = history - e.cached;
+    }
+    e.cached = history;
+    counters.h2d_calls += 1;
+    counters.h2d_bytes += uploaded * sizeof(GpuKv);
+    return e.buf;
+  }
   // Cached batched-GEMV descriptors. GDP (6 jobs), sparse wq/wk/wv (3) and the
   // MoE gate/down pair (2) issue the identical job list every token: same
   // weight pointers, same shapes, same shared activation. Rebuilding the
@@ -900,7 +953,8 @@ Vec Device::attention(const Vec& q, const Vec& keys, const Vec& values,
   return out;
 }
 Vec Device::attention_quantized(const Vec& q, const void* rows, size_t history,
-                                const int* ids, size_t n) const {
+                                const int* ids, size_t n,
+                                uint64_t epoch) const {
   if (n == 0 || n > 2048 || q.size() != 16 * 256 || !rows || !ids ||
       history == 0 || history > (size_t(1) << 20))
     throw std::invalid_argument("invalid quantized attention shape");
@@ -909,10 +963,9 @@ Vec Device::attention_quantized(const Vec& q, const void* rows, size_t history,
       throw std::invalid_argument("attention id out of range");
   auto& b = *buffers;
   Vec out(16 * 256);
-  // alloc_scratch sizes in floats; the row table is bytes, so round up.
-  const size_t row_floats =
-      (history * sizeof(GpuKv) + sizeof(float) - 1) / sizeof(float);
-  auto& rb = Storage::alloc_scratch(b.attn_k, b.attn_k_n, row_floats);
+  // Both sparse kernels share one device-resident history copy; only the
+  // appended rows are uploaded per call (see Storage::history).
+  auto& rb = b.resolve_history(rows, history, epoch);
   auto& qb = Storage::alloc_scratch(b.attn_q, b.attn_q_n, q.size());
   auto& ob = Storage::alloc_scratch(b.attn_o, b.attn_o_n, out.size());
   static thread_local Buffer idbuf;
@@ -924,7 +977,6 @@ Vec Device::attention_quantized(const Vec& q, const void* rows, size_t history,
   if (!rb.p || !qb.p || !ob.p || !idbuf.p)
     return {};
   qb.upload(q.data(), q.size() * sizeof(float));
-  check(hipMemcpy(rb.p, rows, history * sizeof(GpuKv), hipMemcpyHostToDevice));
   check(hipMemcpy(idbuf.p, ids, n * sizeof(int), hipMemcpyHostToDevice));
   sparseAttentionQuantized<<<16, kAttnThreads>>>(
       static_cast<const float*>(qb.p), static_cast<const GpuKv*>(rb.p),
@@ -936,14 +988,13 @@ Vec Device::attention_quantized(const Vec& q, const void* rows, size_t history,
   return out;
 }
 Vec Device::indexer_scores(const Vec& iq, const Vec& wt, const void* rows,
-                           size_t history) const {
+                           size_t history, uint64_t epoch) const {
   if (iq.size() != 512 || wt.size() != 4 || !rows || history == 0 ||
       history > (size_t(1) << 20))
     throw std::invalid_argument("invalid indexer shape");
   auto& b = *buffers;
-  const size_t row_floats =
-      (history * sizeof(GpuKv) + sizeof(float) - 1) / sizeof(float);
-  auto& rb = Storage::alloc_scratch(b.attn_k, b.attn_k_n, row_floats);
+  // Shares the device-resident history copy with quantized attention.
+  auto& rb = b.resolve_history(rows, history, epoch);
   auto& qb = Storage::alloc_scratch(b.attn_q, b.attn_q_n, iq.size());
   auto& wb = Storage::alloc_scratch(b.attn_v, b.attn_v_n, wt.size());
   auto& sb = Storage::alloc_scratch(b.attn_o, b.attn_o_n, history);
@@ -951,7 +1002,6 @@ Vec Device::indexer_scores(const Vec& iq, const Vec& wt, const void* rows,
     return {};
   qb.upload(iq.data(), iq.size() * sizeof(float));
   wb.upload(wt.data(), wt.size() * sizeof(float));
-  check(hipMemcpy(rb.p, rows, history * sizeof(GpuKv), hipMemcpyHostToDevice));
   const int threads = 256;
   const int blocks = int((history + threads - 1) / threads);
   indexerScores<<<blocks, threads>>>(

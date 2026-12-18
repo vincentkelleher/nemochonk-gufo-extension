@@ -73,7 +73,10 @@ int main() {
 
     Vec want;
     host_scores(iq, wt, rows, want);
-    Vec got = gpu.indexer_scores(iq, wt, rows.data(), history);
+    // Each iteration builds fresh data at a possibly-recycled heap address, so
+    // use a distinct epoch per case: that is what a session does after a
+    // restore, and it forces the device history cache to re-upload.
+    Vec got = gpu.indexer_scores(iq, wt, rows.data(), history, history + 1);
     if (got.size() != want.size()) {
       std::printf("history=%5zu: kernel returned %zu of %zu\n", history,
                   got.size(), want.size());
@@ -96,7 +99,7 @@ int main() {
   }
   // Shape rejection.
   try {
-    (void)gpu.indexer_scores(Vec(511), Vec(4), (const void*)1, 1);
+    (void)gpu.indexer_scores(Vec(511), Vec(4), (const void*)1, 1, 0);
     std::printf("FAIL: bad iq size accepted\n");
     return 1;
   } catch (const std::invalid_argument&) {
@@ -128,7 +131,7 @@ int main() {
   };
   const double host = bench([&] { host_scores(iq, wt, rows, sink); });
   const double dev =
-      bench([&] { (void)gpu.indexer_scores(iq, wt, rows.data(), history); });
+      bench([&] { (void)gpu.indexer_scores(iq, wt, rows.data(), history, 0); });
   std::printf("\n%-10s %8s %12s\n", "path", "ms", "GB/s");
   const double bytes =
       double(history) * 128;  // one code byte per candidate elem

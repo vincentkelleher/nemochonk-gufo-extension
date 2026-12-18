@@ -101,8 +101,8 @@ int main() {
 
   Vec want;
   host_path(q, rows, ids, want);
-  Vec got =
-      gpu.attention_quantized(q, rows.data(), history, ids.data(), ids.size());
+  Vec got = gpu.attention_quantized(q, rows.data(), history, ids.data(),
+                                    ids.size(), 0);
   if (got.size() != want.size()) {
     std::printf("FAIL: kernel returned %zu of %zu values\n", got.size(),
                 want.size());
@@ -140,7 +140,7 @@ int main() {
   const double host = bench([&] { host_path(q, rows, ids, sink); });
   const double dev = bench([&] {
     (void)gpu.attention_quantized(q, rows.data(), history, ids.data(),
-                                  ids.size());
+                                  ids.size(), 0);
   });
   const double float_bytes = 2 * 2048 * 256 * sizeof(float);
   const double code_bytes = 2048 * sizeof(Row);
@@ -152,7 +152,7 @@ int main() {
 
   // Shapes the kernel must reject.
   try {
-    (void)gpu.attention_quantized(q, rows.data(), history, ids.data(), 3000);
+    (void)gpu.attention_quantized(q, rows.data(), history, ids.data(), 3000, 0);
     std::printf("FAIL: n > 2048 accepted\n");
     return 1;
   } catch (const std::invalid_argument&) {

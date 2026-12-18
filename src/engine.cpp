@@ -544,7 +544,8 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
     // Indexer scan: every historical row, scored on the device. Measured
     // 6.669 -> 0.192 ms at 8192 rows (34.7x) and bit-identical to the host scan
     // once the device build sets -ffp-contract=off (tests/indexer.cpp).
-    auto device = gpu.indexer_scores(iq, wt, stage.data(), pos + 1);
+    auto device =
+        gpu.indexer_scores(iq, wt, stage.data(), pos + 1, st.staging_epoch);
     if (device.size() == pos + 1) {
       ids = best(device, 2048);
     } else {
@@ -585,7 +586,7 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
   if (gpu_attention && stage.size() >= pos + 1) {
     std::vector<int> sel(ids.begin(), ids.end());
     auto device = gpu.attention_quantized(q, stage.data(), pos + 1, sel.data(),
-                                          sel.size());
+                                          sel.size(), st.staging_epoch);
     if (device.size() == 16 * 256) {
       Vec out(device.size());
       for (size_t i = 0; i < out.size(); i++)
