@@ -583,7 +583,47 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
   return project(p + "wo", out);
 }
 Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
-  auto scores = project(p + "gate", shortcut), keys = scores;
+  // `gate` (512 rows) and `routed_expert_down_proj` (768 rows) both read
+  // `shortcut`, so they go through one batched launch: one activation upload,
+  // one kernel, one download instead of two of each. `gate` carries no
+  // `.qscale_weight` and `routed_down` does, so the two need different inputs -
+  // the batch is only taken when neither is scaled, and the scalar path covers
+  // the rest.
+  Vec scores, down_raw;
+  const bool scale_gate = weights.tensors.count(p + "gate.qscale_weight") != 0;
+  const bool scale_down =
+      weights.tensors.count(p + "routed_expert_down_proj.qscale_weight") != 0;
+  const auto& gate_w = weights.at(p + "gate.weight");
+  const auto& down_w = weights.at(p + "routed_expert_down_proj.weight");
+  bool batched = false;
+  if (!scale_gate && !scale_down && gate_w.cols == shortcut.size() &&
+      down_w.cols == shortcut.size()) {
+    std::vector<GemvJob> jobs{
+        {gate_w.ptr, nullptr, shortcut.data(), gate_w.rows, gate_w.cols, false},
+        {down_w.ptr, nullptr, shortcut.data(), down_w.rows, down_w.cols,
+         false}};
+    try {
+      auto out = gpu.gemv(jobs);
+      if (out.size() == 2 && out[0].size() == gate_w.rows &&
+          out[1].size() == down_w.rows) {
+        scores = std::move(out[0]);
+        down_raw = std::move(out[1]);
+        batched = true;
+      }
+    } catch (...) {
+      batched = false;
+    }
+  }
+  if (!batched) {
+    scores = project(p + "gate", shortcut);
+    down_raw = project(p + "routed_expert_down_proj", shortcut);
+  }
+  // `project` rounds outputs to BF16 except the router gate, whose `sigmoid`
+  // consumes the raw float; match both rules on the batched path.
+  if (batched)
+    for (float& a : down_raw)
+      a = bf(a);
+  auto keys = scores;
   auto biases =
       reinterpret_cast<const float*>(weights.at(p + "router_biases").ptr);
   for (int i = 0; i < 512; i++) {
@@ -597,7 +637,7 @@ Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
   float total = 0;
   for (auto id : ids)
     total += scores[id];
-  auto down = quant(project(p + "routed_expert_down_proj", shortcut));
+  auto down = quant(down_raw);
   for (size_t rank = 0; rank < pairs.size(); ++rank) {
     auto e = p + "experts." + std::to_string(ids[rank]) + ".";
     auto bind = [&](const Str& name, size_t rows, size_t cols) {
