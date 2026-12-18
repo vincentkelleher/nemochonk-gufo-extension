@@ -41,8 +41,13 @@ struct State {
   void reset_staging() { indexer_valid.fill(0); }
 };
 struct Engine {
-  Weights weights;
+  // Declaration order matters: the expert slab is sized from the host memory
+  // available when `Device` constructs, and building `Weights` streams all
+  // 59 GiB of shards through page cache to verify their digests. Reserving the
+  // slab first therefore makes the capacity depend only on the box, not on
+  // whether the checkpoint happens to be resident already.
   Device gpu;
+  Weights weights;
   bool grouped_experts = false;
   // Run sparse attention on the device. Faster (23x per layer) but not
   // bit-identical to the host path because device expf differs from libm exp.
