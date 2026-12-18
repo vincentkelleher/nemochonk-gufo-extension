@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
   input[1] = 2;
   for (int i = 0; i < 256; i++)
     data[i * 16] = i;
-  Device gpu;
+  Device gpu(1u << 20);
   auto y = gpu.expert(data.data(), scale.data(), 256, input);
   for (int i = 0; i < 256; ++i)
     require(y[i] == 2 * (table[i % 16] + 2 * table[i / 16]));

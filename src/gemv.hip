@@ -96,6 +96,34 @@ __global__ void mv(const void* w, const uint8_t* scale, const float* x,
                    float* y, int cols) {
   rowdot<expert>(w, scale, x, blockIdx.x, cols, y);
 }
+// Two rank-indexed GEMVs with the activation kept on the GPU. Pointers are
+// kernel arguments, not a series of per-token metadata uploads.
+constexpr int latent = 768, hidden = 4096, ranks = 10;
+constexpr size_t matrix_bytes = hidden * latent / 2;
+struct PackedRanks {
+  const uint8_t* w[ranks];
+};
+template<bool first>
+__global__ void routed_mv(PackedRanks matrices, const float* x, float* y) {
+  constexpr int rows = first ? hidden : latent;
+  constexpr int cols = first ? latent : hidden;
+  const unsigned rank = blockIdx.y;
+  const auto* w = matrices.w[rank];
+  rowdot<true>(w, w + matrix_bytes, x + (first ? 0 : rank * cols), blockIdx.x,
+               cols, y + rank * rows);
+}
+__global__ void routed_activation(float* h, const float* table) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  const unsigned u = __float_as_uint(fmaxf(h[i], 0.f));
+  const unsigned index = ((u + 32767 + ((u >> 16) & 1)) >> 16) & 0x7fff;
+  // Clamped squared ReLU is monotone. All lanes in a group must use the
+  // scale associated with its largest rounded pre-activation, including zero.
+  unsigned top = index;
+  for (int step = 16; step; step /= 2)
+    top = max(top, __shfl_xor(top, step, 32));
+  const float scale = table[32768 + top];
+  h[i] = e4m3(table[index] / scale) * scale;
+}
 // Fused batch: blockIdx.x selects a (job, row) pair through a prefix-sum table,
 // so one launch covers every projection of an engine phase. Each job's inputs
 // are already staged in one device buffer.
@@ -114,14 +142,18 @@ __global__ void mvBatch(const void* const* ws, const uint8_t* const* scales,
 }
 }  // namespace
 struct Device::Storage {
-  Buffer x{12288 * 4}, y{262144 * 4}, scales{12288 * 96 * 4};
+  static constexpr size_t input_floats = 12288, output_floats = 262144;
+  static_assert(latent * ranks <= input_floats &&
+                hidden * ranks <= output_floats);
+  Buffer x{input_floats * sizeof(float)}, y{output_floats * sizeof(float)},
+      scales{12288 * 96 * sizeof(float)};
   std::unordered_map<const void*, Buffer> dense;
   size_t bytes = 0;
   // Expert weights copied once into a slab and reused; data precedes scales.
   struct Slot {
     size_t off;
   };
-  Buffer slab;
+  Buffer slab, routed_lut;
   size_t slab_capacity = 0, slab_used = 0;
   std::unordered_map<const void*, Slot> experts;
   // Pooled batch scratch: grown once, then reused, so a phase costs no
@@ -173,17 +205,60 @@ struct Device::Storage {
     return keep.back().p;
   }
 };
-Device::Device() : buffers(std::make_unique<Storage>()) {
-  // Reserve a device slab for packed expert weights: as much of the 44.6 GiB
-  // payload as the host can spare, leaving room for host state and staging.
-  size_t avail = 0;
-  try {
-    avail = gufo::ext::HostAvailableBytes();
-  } catch (...) {
-  }
+Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
+  static_assert(ExpertPairs{}.size() == ranks);
+  if (x.size() != latent)
+    throw std::invalid_argument("invalid routed activation");
+  for (auto& pair : weights)
+    if (!pair.w1 || !pair.w2 || !pair.s1 || !pair.s2)
+      throw std::invalid_argument("missing routed matrix");
   auto& b = *buffers;
-  const size_t wanted = avail > (18ULL << 30) ? avail - (14ULL << 30) : 0;
-  b.slab_capacity = std::min<size_t>(wanted, 40ULL << 30);
+  if (!b.routed_lut.p) {
+    auto table = routed_tables();
+    Buffer lut(table.size() * sizeof(float));
+    lut.upload(table.data(), table.size() * sizeof(float));
+    b.routed_lut = std::move(lut);
+  }
+  std::vector<Buffer> keep;
+  PackedRanks first{}, second{};
+  for (size_t i = 0; i < weights.size(); ++i) {
+    const auto& w = weights[i];
+    first.w[i] = static_cast<const uint8_t*>(
+        b.stage_expert(w.w1, w.s1, matrix_bytes, keep));
+    second.w[i] = static_cast<const uint8_t*>(
+        b.stage_expert(w.w2, w.s2, matrix_bytes, keep));
+  }
+  // Reuse ordinary GEMV scratch: after W1 the input is dead, so W2 can
+  // overwrite it. All three kernels execute on the same stream.
+  b.x.upload(x.data(), x.size() * sizeof(float));
+  auto* z = static_cast<float*>(b.x.p);
+  auto* h = static_cast<float*>(b.y.p);
+  routed_mv<true><<<dim3(hidden, ranks), 128>>>(first, z, h);
+  check(hipGetLastError());
+  routed_activation<<<hidden * ranks / 128, 128>>>(
+      h, static_cast<const float*>(b.routed_lut.p));
+  check(hipGetLastError());
+  routed_mv<false><<<dim3(latent, ranks), 128>>>(second, h, z);
+  check(hipGetLastError());
+  Vec out(latent * ranks);
+  check(hipMemcpy(out.data(), z, out.size() * sizeof(float),
+                  hipMemcpyDeviceToHost));
+  return out;
+}
+Device::Device()
+    : Device([] {
+        // Leave the same headroom for lazy dense uploads as the scalar backend.
+        size_t avail = 0;
+        try {
+          avail = gufo::ext::HostAvailableBytes();
+        } catch (...) {
+        }
+        const size_t wanted = avail > (18ULL << 30) ? avail - (14ULL << 30) : 0;
+        return std::min<size_t>(wanted, 40ULL << 30);
+      }()) {}
+Device::Device(size_t slab_bytes) : buffers(std::make_unique<Storage>()) {
+  auto& b = *buffers;
+  b.slab_capacity = slab_bytes;
   if (b.slab_capacity)
     b.slab = Buffer(b.slab_capacity);
 }

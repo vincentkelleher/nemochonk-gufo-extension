@@ -28,6 +28,12 @@ if(TARGET nemochonk_cache_test)
   add_test(NAME nemochonk.cache COMMAND nemochonk_cache_test)
   set_tests_properties(nemochonk.cache PROPERTIES LABELS "gpu;nemochonk")
 endif()
+gufo_extension_target(NAME nemochonk_routed_test SOURCES tests/routed.cpp
+  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+if(TARGET nemochonk_routed_test)
+  add_test(NAME nemochonk.routed COMMAND nemochonk_routed_test)
+  set_tests_properties(nemochonk.routed PROPERTIES LABELS "gpu;nemochonk")
+endif()
 gufo_extension_target(NAME nemochonk_bwbench SOURCES tests/bwbench.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_phases SOURCES tests/phases.cpp

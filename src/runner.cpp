@@ -4,6 +4,7 @@
 #include <gufo/ext/component_cache_resources.hpp>
 #include <gufo/ext/generated/nemochonk_nano_constants.hpp>
 #include <gufo/ext/host_budget.hpp>
+#include <gufo/ext/options.hpp>
 #include <gufo/ext/registry.hpp>
 
 #include "cache.hpp"
@@ -27,7 +28,10 @@ class Runner final : public g::TextModelRunner {
   mutable std::mutex execute;
 
 public:
-  Runner(const Path& p, size_t n) : cap(n), tokenizer(p), model(p) {}
+  Runner(const Path& p, size_t n, bool grouped)
+      : cap(n), tokenizer(p), model(p) {
+    model.grouped_experts = grouped;
+  }
   g::TextRunnerDescriptor Descriptor() const override {
     g::TextRunnerDescriptor d;
     d.model_id = "nemochonk-nano";
@@ -199,8 +203,11 @@ std::shared_ptr<g::TextModelRunner> create(const g::TextRunnerOptions& o,
       throw std::invalid_argument("NemoChonk supports AR text only");
     if (o.max_context > maxctx)
       throw std::invalid_argument("NemoChonk experimental context limit: 8192");
+    const auto* grouped =
+        g::FindOption<bool>(o.provider_options, "--nano-grouped-experts");
     return std::make_shared<Runner>(o.model_path,
-                                    o.max_context ? o.max_context : maxctx);
+                                    o.max_context ? o.max_context : maxctx,
+                                    grouped && *grouped);
   } catch (const std::exception& e) {
     if (err)
       *err = e.what();

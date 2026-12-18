@@ -32,6 +32,7 @@ struct State {
 struct Engine {
   Weights weights;
   Device gpu;
+  bool grouped_experts = false;
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);

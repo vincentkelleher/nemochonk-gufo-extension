@@ -28,7 +28,15 @@
    "pkg_config": "libpcre2-8"
   }
  ],
- "options": [],
+ "options": [
+  {
+   "name": "--nano-grouped-experts",
+   "type": "boolean",
+   "commands": ["serve", "bench", "prompt"],
+   "providers": ["nemochonk-nano"],
+   "help": "Keep the ten routed expert activations on GPU (experimental)"
+  }
+ ],
  "licenses": [
   "LICENSE"
  ],
@@ -53,6 +61,10 @@
     "testing",
     "hip"
    ]
+  },
+  "nemochonk_routed_test": {
+   "role": "test",
+   "requires": ["testing", "hip"]
   },
   "nemochonk_bwbench": {
    "role": "test",

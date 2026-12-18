@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -17,10 +19,20 @@ struct GemvJob {
   bool expert = false;
 };
 
+// Native packed W1 (4096 x 768) and W2 (768 x 4096), with independent
+// E8M0 planes. The caller retains the immutable weights for the device
+// lifetime.
+struct ExpertPair {
+  const void *w1, *s1, *w2, *s2;
+};
+using ExpertPairs = std::array<ExpertPair, 10>;
+Vec routed_tables();
 struct Device {
   struct Storage;
   std::unique_ptr<Storage> buffers;
   Device();
+  explicit Device(size_t slab_bytes);
+  Vec routed(const ExpertPairs& weights, const Vec& x);
   ~Device();
   // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
   // copied once into a device slab and reused until the slab is full.

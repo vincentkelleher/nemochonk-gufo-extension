@@ -97,6 +97,19 @@ float get(const Kv& r, int part, int j) {
   return r.scale[part] * value(r.data[part][j]);
 }
 }  // namespace
+// W1 is rounded to BF16 before the routed activation. Evaluate the original
+// host math once for every positive BF16 input, avoiding a device-specific
+// tanh approximation. The second plane maps the same input to its block scale.
+Vec routed_tables() {
+  Vec values(32768);
+  for (size_t i = 0; i < values.size(); ++i)
+    values[i] = unpack(uint16_t(std::min<size_t>(i, 0x7f7f)));
+  activate(values, true);
+  values.resize(65536);
+  for (size_t i = 0; i < 32768; ++i)
+    values[i + 32768] = power(&values[i], 1);
+  return values;
+}
 float fp8(float v) {
   float a = std::min(std::abs(v), 448.f);
   int e = std::max(-6, std::ilogb(a));
@@ -256,29 +269,48 @@ Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
     scores[i] = sig(scores[i]);
     keys[i] = scores[i] + biases[i];
   }
-  auto ids = best(keys, 10);
+  ExpertPairs pairs{};
+  auto ids = best(keys, pairs.size());
+  if (ids.size() != pairs.size())
+    throw std::runtime_error("incomplete routing selection");
   float total = 0;
   for (auto id : ids)
     total += scores[id];
   auto down = quant(project(p + "routed_expert_down_proj", shortcut));
-  Vec mix(768);
-  for (auto id : ids) {
-    auto e = p + "experts." + std::to_string(id) + ".";
-    auto apply = [&](const Str& n, const Vec& z) {
-      auto& t = weights.at(e + n + ".weight");
-      auto& s = weights.at(e + n + ".weight_scale");
-      if (t.cols * 2 != z.size() || s.bytes != t.bytes / 16)
+  for (size_t rank = 0; rank < pairs.size(); ++rank) {
+    auto e = p + "experts." + std::to_string(ids[rank]) + ".";
+    auto bind = [&](const Str& name, size_t rows, size_t cols) {
+      const auto& t = weights.at(e + name + ".weight");
+      const auto& s = weights.at(e + name + ".weight_scale");
+      if (t.rows != rows || t.cols != cols / 2 || t.bytes != rows * cols / 2 ||
+          s.rows != rows || s.cols != cols / 32 || s.bytes != rows * cols / 32)
         throw std::runtime_error("expert dimensions");
-      return gpu.expert(t.ptr, s.ptr, int(t.rows), z);
+      return std::pair{t.ptr, s.ptr};
     };
-    auto f = apply("w1", down);
-    for (auto& a : f)
-      a = bf(a);
-    activate(f, true);
-    auto y = apply("w2", quant(f));
-    float factor = 3.16f * scores[id] / total;
+    auto [w1, s1] = bind("w1", 4096, 768);
+    auto [w2, s2] = bind("w2", 768, 4096);
+    pairs[rank] = {w1, s1, w2, s2};
+  }
+  Vec mix(768);
+  auto combine = [&](size_t rank, const float* y) {
+    float factor = 3.16f * scores[ids[rank]] / total;
     for (int i = 0; i < 768; i++)
       mix[i] += factor * y[i];
+  };
+  if (grouped_experts) {
+    const auto out = gpu.routed(pairs, down);
+    for (size_t rank = 0; rank < pairs.size(); ++rank)
+      combine(rank, out.data() + rank * 768);
+  } else {
+    for (size_t rank = 0; rank < pairs.size(); ++rank) {
+      const auto& w = pairs[rank];
+      auto f = gpu.expert(w.w1, w.s1, 4096, down);
+      for (auto& a : f)
+        a = bf(a);
+      activate(f, true);
+      auto y = gpu.expert(w.w2, w.s2, 768, quant(f));
+      combine(rank, y.data());
+    }
   }
   for (auto& a : mix)
     a = bf(a);
