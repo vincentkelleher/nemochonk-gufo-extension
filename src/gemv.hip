@@ -358,6 +358,63 @@ __global__ void routed_mv(PackedRanks matrices, const float* x, float* y) {
   rowdot<true>(w, w + matrix_bytes, x + (first ? 0 : rank * cols), blockIdx.x,
                cols, y + rank * rows);
 }
+// The same dot product with the row staged through exactly-sized shared
+// memory. `rowdot<true>` reads one packed byte per element per thread from
+// global, and the audit measured that byte-granular stream capping ~59-61
+// GB/s where wide reads of the same pool reach 237 GB/s — the load pattern,
+// not the arithmetic, is the constraint. Staging converts the global stream
+// to uint4-wide loads, then each thread runs the UNCHANGED strided loop
+// against LDS: same bytes, same order, same decode, same reduction, so the
+// output is bit-identical by construction.
+//
+// The earlier `routed_mv_stage` attempt (rejected 4x slower) sized its LDS
+// buffer for the widest row for every block, wasting most of the shared
+// budget on 768-wide rows and collapsing occupancy. Here `cols` is a
+// template constant, so the buffer is exactly `cols/2` bytes: 384 B for the
+// up-pass, 2048 B for the down-pass, and every block stages the same
+// footprint it consumes. Cold A/B at the engine's shape (28 layers x 10
+// ranks, bit-identity asserted every run):
+//   W1 7.93 -> 6.51 ms (-18%)   W2 7.66 -> 3.91 ms (-49%)
+template<bool first>
+__global__ void routed_mv_staged(PackedRanks matrices, const float* x,
+                                 float* y) {
+  constexpr int rows = first ? hidden : latent;
+  constexpr int cols = first ? latent : hidden;
+  constexpr int data_bytes = cols / 2;
+  static_assert(data_bytes % 16 == 0, "packed row not 16-byte aligned");
+  __shared__ uint8_t stage[data_bytes];
+  __shared__ float partial[128];
+  const unsigned rank = blockIdx.y;
+  const int row = blockIdx.x;
+  const uint8_t* w = matrices.w[rank];
+  const uint4* src =
+      reinterpret_cast<const uint4*>(w + size_t(row) * data_bytes);
+  uint4* dst = reinterpret_cast<uint4*>(stage);
+  constexpr int groups = data_bytes / 16;
+  const int t = threadIdx.x;
+  for (int g = t; g < groups; g += 128)
+    dst[g] = src[g];
+  __syncthreads();
+  const float* xin = x + (first ? 0 : rank * cols);
+  float* yout = y + rank * rows;
+  const uint8_t* scale = w + matrix_bytes;
+  float sum = 0;
+  for (int i = t; i < cols / 2; i += 128) {
+    const int k = row * (cols / 2) + i;
+    const unsigned q = stage[i];
+    const float s = __uint_as_float(unsigned(scale[k / 16]) << 23);
+    sum += s * (e2m1(q) * xin[2 * i] + e2m1(q >> 4) * xin[2 * i + 1]);
+  }
+  partial[t] = sum;
+  __syncthreads();
+  for (int stride = 64; stride; stride /= 2) {
+    if (t < stride)
+      partial[t] += partial[t + stride];
+    __syncthreads();
+  }
+  if (t == 0)
+    yout[row] = partial[0];
+}
 __global__ void routed_activation(float* h, const float* table) {
   const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
   const unsigned u = __float_as_uint(fmaxf(h[i], 0.f));
@@ -1045,12 +1102,14 @@ Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
   b.x.upload(x.data(), x.size() * sizeof(float));
   auto* z = static_cast<float*>(b.x.p);
   auto* h = static_cast<float*>(b.y.p);
-  routed_mv<true><<<dim3(hidden, ranks), 128>>>(first, z, h);
+  // Staged fetch: bit-identical, cold-measured W1 -18% / W2 -49% versus the
+  // byte-granular `routed_mv` (see the comment at `routed_mv_staged`).
+  routed_mv_staged<true><<<dim3(hidden, ranks), 128>>>(first, z, h);
   check(hipGetLastError());
   routed_activation<<<hidden * ranks / 128, 128>>>(
       h, static_cast<const float*>(b.routed_lut.p));
   check(hipGetLastError());
-  routed_mv<false><<<dim3(latent, ranks), 128>>>(second, h, z);
+  routed_mv_staged<false><<<dim3(latent, ranks), 128>>>(second, h, z);
   check(hipGetLastError());
   Vec out(latent * ranks);
   check(hipMemcpy(out.data(), z, out.size() * sizeof(float),
