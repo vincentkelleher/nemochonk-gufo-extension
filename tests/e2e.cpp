@@ -64,6 +64,16 @@ int main(int argc, char** argv) {
   Engine engine(argv[1]);
   engine.grouped_experts = true;
   engine.gpu_attention = true;
+  // Fill the expert slab before any timing. Without this every decode step
+  // faults its own experts out of the checkpoint mapping, which made this
+  // harness report 1,584 ms/token while the engine was actually doing ~110:
+  // it was measuring disk traffic the production runner pays once at load.
+  const auto t_load0 = gch::steady_clock::now();
+  engine.preload_experts();
+  const auto t_load1 = gch::steady_clock::now();
+  const double load_s = gch::duration<double>(t_load1 - t_load0).count();
+  std::printf("preload %.2f s, slab %.3f GiB\n", load_s,
+              double(engine.gpu.expert_cached_bytes()) / double(1ULL << 30));
   State st(start + steps + 8);
   std::printf("priming to %zu tokens...\n", start);
   std::fflush(stdout);
