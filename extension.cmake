@@ -79,6 +79,8 @@ gufo_extension_target(NAME nemochonk_recurrence SOURCES tests/recurrence.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_longctx SOURCES tests/longctx.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+gufo_extension_target(NAME nemochonk_dequant SOURCES tests/dequant.cpp
+  LINK_LIBRARIES gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_bwbench SOURCES tests/bwbench.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_phases SOURCES tests/phases.cpp
