@@ -11,6 +11,7 @@
 //
 // Usage: nemochonk_gdpbreakdown MODEL_DIR
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +42,14 @@ double median_us(int reps, F&& f) {
 }
 float sig(float x) {
   return 1.f / (1.f + std::exp(-x));
+}
+uint16_t pack(float f) {
+  auto u = std::bit_cast<uint32_t>(f);
+  return uint16_t((u + 32767 + ((u >> 16) & 1)) >> 16);
+}
+float bf(float x) {
+  const uint16_t p = pack(x);
+  return std::bit_cast<float>(uint32_t(p) << 16);
 }
 float dot(const float* a, const float* b, size_t n) {
   float s = 0;
@@ -168,6 +177,69 @@ int main(int argc, char** argv) {
   delete[] mat;
   std::printf("recurrence only      %.2f ms  (x32 = %.1f ms)\n", rec_us / 1000,
               rec_us / 1000 * 32);
+
+  // The convolutions alone, at the real shapes, through the same lambda the
+  // engine runs (history ring + taps + silu + BF16 round-trip).
+  {
+    GDP g2{};
+    for (int k = 0; k < 3; k++)
+      for (size_t i = 0; i < 3 * dim; i++)
+        g2.conv[k][i] = uint16_t(0x3f00 + ((i * 7 + k * 131) % 0xff));
+    const size_t fq = 3072 * 4, fk = 9216 * 4, fv = 4608 * 4;
+    std::vector<Vec> taps{Vec(fq), Vec(fk), Vec(fv)};
+    unsigned rng = 5;
+    for (auto& t : taps)
+      for (auto& e : t) {
+        rng = rng * 1103515245u + 12345u;
+        e = float(int(rng >> 16) / 65536 - 128) / 900.f;
+      }
+    const double conv_us = median_us(reps, [&] {
+      Vec zz[3] = {Vec(3072, 0.02f), Vec(9216, 0.02f), Vec(4608, 0.02f)};
+      for (int which = 0; which < 3; which++) {
+        auto& z = zz[which];
+        const size_t n = z.size();
+        const size_t offset = which == 0 ? 0 : (which == 1 ? 3072 : 12288);
+        const auto h0 = g2.conv[8 % 3];
+        const auto h1 = g2.conv[(8 + 1) % 3];
+        const auto h2 = g2.conv[(8 + 2) % 3];
+        uint16_t* out_row = g2.conv[8 % 3];
+        const Vec& f = taps[which];
+        for (size_t i = 0; i < n; i++) {
+          const float prev = bf(h1[offset + i]);
+          const float sum =
+              z[i] * f[4 * i + 3] + bf(h0[offset + i]) * f[4 * i] +
+              prev * f[4 * i + 1] + bf(h2[offset + i]) * f[4 * i + 2];
+          out_row[offset + i] = pack(z[i]);
+          z[i] = sig(sum) * sum;
+          sink += z[i];
+        }
+      }
+    });
+    std::printf("convolutions only   %.2f ms  (x32 = %.1f ms)\n",
+                conv_us / 1000, conv_us / 1000 * 32);
+  }
+  // The per-head norm alone.
+  {
+    Vec out(1536, 0.03f), ow(1536, 1.f);
+    const double norm_us = median_us(reps, [&] {
+      for (int h = 0; h < 24; h++) {
+        float mu = 0, ss = 0;
+        float* src = out.data() + 64 * h;
+        for (int i = 0; i < 64; i++) {
+          mu += src[i];
+          ss += src[i] * src[i];
+        }
+        mu /= 64;
+        float f = 1 / std::sqrt(ss / 64 + 1e-5f);
+        for (int i = 0; i < 64; i++)
+          src[i] = (src[i] * f) * ow[64 * h + i];
+      }
+      sink += out[0];
+    });
+    std::printf("o-norm only         %.2f ms  (x32 = %.1f ms)\n",
+                norm_us / 1000, norm_us / 1000 * 32);
+  }
+
   std::printf("\nsink %.6f\n", double(sink));
   return 0;
 }
