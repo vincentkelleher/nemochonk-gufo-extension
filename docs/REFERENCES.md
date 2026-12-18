@@ -1,61 +1,30 @@
-# Reference implementations and what they corrected
+# Nano reference audit
 
-Two upstream ports of NemoChonk were checked against this extension
-(2026-12-18). Both are llama.cpp PRs; neither is a Gufo model.
+The architecture reference is Mistral's implementation. The llama.cpp ports are independent cross-checks, not a teacher-logit trace. The pins below matter because the scope of PR #35025 changed.
 
-## llama.cpp #35028 — base port (ngxson)
+## GDP layout and recurrence
 
-First architecture port: vision, DSA sparse attention, MTP, end-to-end weights.
-Independently confirms this extension's structural reading of the checkpoint:
-40 execution blocks from the 72-sublayer pattern, the `layers.N` → block
-remap, top-2048 sparse selection per query, and the three-stream wide
-residual. Their Nano decode figure on an M3 Max is 25.4 tok/s — the same order
-this extension needs to reach.
+Mistral's `gdp.py` views K and V as `[token, head, update, dim]` and unflattens beta as `[token, head, update]` (lines 952–964). `_expand_householder_updates` then transposes head and update to sequence the recurrent kernel. Decay is applied on the first update, and the query reads on the last.[1]
 
-## llama.cpp #35025 — sparse attention, MTP, conversion corrections
+Our file-order offset `3*h + u` is **head-major**. The previous description of this as update-major was wrong. `_reorder_updates` in the merged llama.cpp port serves a different consumer layout. Do not copy its permutation into the native loader without changing all of K, V, beta, convolution channels and the consumer together.[1][2][3]
 
-This PR carries the corrections that mattered here.
+## Conversion and numerical evidence
 
-**1. FP8 trunk weights: round, do not rescale.** Their `_fp8_round` is
+The merged #35028 converter skips the `.qscale_weight` companion when the corresponding tensor is BF16. It also folds stream coefficients at conversion time and rearranges GDP channels.[2][3] At the pinned Nano revision, all 104 `layers.*.qscale_weight` companions in the local headers pair with BF16 weights. Our `src/gemv.hip` applies `e4m3(v / s) * s` on first upload and `src/engine.cpp` quantizes the matching activations. These paths are not proven equivalent to skipping the scales. The current #35025 diff is not evidence for the earlier `_fp8_round` claim.[4]
 
-```python
-scale = scale.float().repeat_interleave(block_size, dim=1)
-x = (weight.float() / scale).clamp(-448.0, 448.0)
-step = torch.exp2(torch.floor(torch.log2(x.abs())).clamp(min=-6.0) - 3.0)
-return torch.round(x / step) * step * scale
-```
+Keep the current arithmetic as control. Compare individual scaled matrices, activations and matched-history logits to the official backend before changing cast points. A byte-exact storage repack or a scalar-vs-batched parity test cannot establish teacher parity.
 
-The BF16 checkpoint tensors hold the real values; `qscale_weight` is only the
-FP8 grid they were quantized on. Loading them means rounding to that grid, not
-rescaling by it. This extension's `e4m3(v / s) * s` performs the same
-round-to-grid, and the staged-expert and dense paths were verified bit-exact
-against both a CPU oracle (`tests/forward.cpp`) and an inline reference
-sequence, so **no change was needed** — the equivalence is now recorded rather
-than assumed.
+## Speculation and rollback
 
-**2. GDP update reordering.** `_reorder_updates` reshapes `wk`/`wv`/`w_beta`
-from `[head][householder][dim]` to `[householder][head][dim]` before use,
-because "delta-net processes all heads of one update before the next update".
-This extension indexes `k[3*h + j]` (update-major) straight out of file order.
-**This is an open correctness question** that no local test can settle without a
-teacher: it only changes results when Householder updates interact across
-heads. It is tracked as the first item to check against a reference trace.
+At head `c6d7b7c1bd1352b054218084e1d097fd0950590a`, #35025 is a recurrent replay follow-up. It passes the number of Householder updates per token into recurrent attention. A rejected token requires undoing three recurrent updates, not one. Its example restored fewer checkpoints with replay, but the reported Metal timings are not performance evidence for gfx1151.[4][5]
 
-**3. Constants folded at conversion.** `read_logit → sigmoid`, `write_logit →
-2·sigmoid`, `retention_logit → diag(1 − max_forget·sigmoid(−x))`, `A_log →
-−exp(x)`. This extension applies the same functions at run time in
-`Engine::step` and `Engine::gdp`, which is equivalent and costs a few dozen
-scalar ops per layer.
+The extension is still AR-only. For any future MTP implementation compare all accepted-prefix lengths with direct execution, including the convolution history, recurrent state, sparse rows, positions and next logits. Keep this in the extension; scheduling and cache retention remain Gufo's responsibility.[6]
 
-**4. Other conversion details** worth checking if numbers still disagree: the
-q/k/v depthwise convolution kernels are concatenated as
-`cat(q, reorder(k), reorder(v))`, so the conv channel order is not file order;
-`moe.routed_scale` is attached as the expert weights scale (3.16 here).
+## Sources
 
-## Consequence for this extension
-
-The two load-time questions — FP8 rounding (now confirmed equivalent) and the
-GDP update order (still open) — were the likely causes of any remaining
-divergence from the reference. Until a reference logit trace is available, the
-GDP update order is the highest-value thing to verify, and every measurement
-here should be read as "self-consistent", not "reference-equal".
+[1] https://github.com/mistral/Mistral5-NemoChonk-Preview/blob/16916ca8d880553d3fa46e40715654c1b6d2f2c3/vllm/models/mistral/mistral_large5/nvidia/gdp.py
+[2] https://github.com/ggml-org/llama.cpp/pull/35028
+[3] https://github.com/ggml-org/llama.cpp/blob/80ca635e13fe0baadbb82861e5937b0400ce7ba2/conversion/nemochonk.py
+[4] https://github.com/ggml-org/llama.cpp/pull/35025
+[5] https://github.com/ggml-org/llama.cpp/blob/c6d7b7c1bd1352b054218084e1d097fd0950590a/src/models/nemochonk.cpp
+[6] https://github.com/gufo-org/gufo/blob/616aafff9f1a7f34e5614e7b950dbad840685812/docs/writing-extensions.md
