@@ -28,7 +28,34 @@
    "pkg_config": "libpcre2-8"
   }
  ],
- "options": [],
+ "options": [
+  {
+   "name": "--nano-batched-gdp",
+   "type": "boolean",
+   "commands": [
+    "serve",
+    "bench",
+    "prompt"
+   ],
+   "providers": [
+    "nemochonk-nano"
+   ],
+   "help": "Submit the six GDP input projections as one HIP launch (opt-in; unqualified numerically)"
+  },
+  {
+   "name": "--nano-prefill-tile",
+   "type": "integer",
+   "commands": [
+    "serve",
+    "bench",
+    "prompt"
+   ],
+   "providers": [
+    "nemochonk-nano"
+   ],
+   "help": "Tokens per layer-major prefill tile, 1-8. 1 (default) keeps the scalar one-token schedule; above 1 shares each projection's weight read across the tile (opt-in; unqualified numerically)"
+  }
+ ],
  "licenses": [
   "LICENSE"
  ],
@@ -55,6 +82,13 @@
    ]
   },
   "nemochonk_bwbench": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  },
+  "nemochonk_tilebench": {
    "role": "test",
    "requires": [
     "testing",

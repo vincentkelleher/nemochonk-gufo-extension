@@ -4,6 +4,7 @@
 #include <gufo/ext/component_cache_resources.hpp>
 #include <gufo/ext/generated/nemochonk_nano_constants.hpp>
 #include <gufo/ext/host_budget.hpp>
+#include <gufo/ext/options.hpp>
 #include <gufo/ext/registry.hpp>
 
 #include "cache.hpp"
@@ -25,9 +26,18 @@ class Runner final : public g::TextModelRunner {
   Tokenizer tokenizer;
   mutable Engine model;
   mutable std::mutex execute;
+  // Prompt tokens per prefill pass. The scheduler width is deliberately
+  // independent of the arithmetic path: the default stays the 8 it always was,
+  // while `Engine::Options::prefill_tile` (default 1) selects scalar steps. An
+  // explicit tile narrows the pass so a tile is never split across passes.
+  size_t pass;
 
 public:
-  Runner(const Path& p, size_t n) : cap(n), tokenizer(p), model(p) {}
+  Runner(const Path& p, size_t n, Engine::Options options)
+      : cap(n),
+        tokenizer(p),
+        model(p, options),
+        pass(options.prefill_tile > 1 ? options.prefill_tile : 8) {}
   g::TextRunnerDescriptor Descriptor() const override {
     g::TextRunnerDescriptor d;
     d.model_id = "nemochonk-nano";
@@ -36,8 +46,9 @@ public:
     d.capabilities.incremental_prefill = true;
     d.capabilities.incremental_text_is_exact = true;
     d.capabilities.final_token_advance_required = false;
-    d.scheduling = {
-        .pass_tokens = 8, .max_layer_groups = 1, .max_yield_decode_width = 1};
+    d.scheduling = {.pass_tokens = pass,
+                    .max_layer_groups = 1,
+                    .max_yield_decode_width = 1};
     gufo::sampling::TextSamplingValues v;
     v.temperature = 1;
     v.top_k = 0;
@@ -140,8 +151,10 @@ public:
     slot.guard.BeforeOverwrite({0}, pos, pos + tokens.size());
     auto prev = std::make_unique<Private>(*state.p);
     try {
-      for (auto id : tokens)
-        model.step(state, id, s.cancel);
+      // One seam for both paths: `Engine::prefill` consumes the pass in tiles
+      // of `prefill_tile`; with the default of 1 that is exactly the previous
+      // per-token scalar loop.
+      model.prefill(state, tokens, s.cancel);
     } catch (...) {
       state.p.swap(prev);
       throw;
@@ -153,7 +166,7 @@ public:
     if (off > prompt.size() || off != CheckpointPosition(st) ||
         prompt.size() > cap)
       throw std::invalid_argument("NemoChonk prefill frontier or length");
-    auto n = std::min({prompt.size() - off, limit, size_t(8)});
+    auto n = std::min({prompt.size() - off, limit, pass});
     auto& s = dynamic_cast<Session&>(st);
     try {
       run(s, prompt.subspan(off, n));
@@ -199,8 +212,17 @@ std::shared_ptr<g::TextModelRunner> create(const g::TextRunnerOptions& o,
       throw std::invalid_argument("NemoChonk supports AR text only");
     if (o.max_context > maxctx)
       throw std::invalid_argument("NemoChonk experimental context limit: 8192");
-    return std::make_shared<Runner>(o.model_path,
-                                    o.max_context ? o.max_context : maxctx);
+    Engine::Options options;
+    if (auto* v = g::FindOption<bool>(o.provider_options, "--nano-batched-gdp"))
+      options.batched_gdp = *v;
+    if (auto* v = g::FindOption<std::int64_t>(o.provider_options,
+                                              "--nano-prefill-tile")) {
+      if (*v < 1 || *v > 8)
+        throw std::invalid_argument("--nano-prefill-tile must be 1..8");
+      options.prefill_tile = size_t(*v);
+    }
+    return std::make_shared<Runner>(
+        o.model_path, o.max_context ? o.max_context : maxctx, options);
   } catch (const std::exception& e) {
     if (err)
       *err = e.what();
