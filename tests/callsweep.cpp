@@ -66,7 +66,51 @@ int main(int argc, char** argv) {
     std::printf("%10zu %8zu %10.2f %10.2f %10.1f %10.1f\n", rows, cols, mib, us,
                 mib / 1024.0 / (us / 1e6), us * 1000.0 / double(rows));
   }
-  // Least squares on us = a + b*rows over the sweep above would give the fixed
-  // cost directly; print the smallest-shape floor for the same purpose.
+  // Cold sweep: the loop above reuses one matrix per shape, and at 3072 wide
+  // the 24 MiB for 4096 rows fits this device's 32 MB Infinity Cache, so those
+  // GB/s are L3 figures. Cycling `sets` distinct matrices of the same shape
+  // forces DRAM and gives the rate a real token sees.
+  //
+  // This matters: the MoE stage moves 1.31 GiB through `shared_experts.w1/w2`
+  // and the question of whether ~11 ms/token is recoverable there depends
+  // entirely on which of the two numbers is physical.
+  std::printf("\n%-10s %8s %10s %10s %10s\n", "cold sets", "rows", "MiB/set",
+              "us/set", "GB/s");
+  for (size_t rows : {768, 4096}) {
+    constexpr size_t sets = 48;  // 48 x 24 MiB = 1.1 GiB for 4096 rows
+    std::vector<std::vector<uint16_t>> pool;
+    pool.reserve(sets);
+    for (size_t s = 0; s < sets; s++)
+      pool.push_back(bf16_words(rows * cols, unsigned(rows + s * 7919)));
+    Vec x(cols);
+    for (size_t i = 0; i < cols; i++)
+      x[i] = float(int(i % 17) - 8) / 7.f;
+    // Upload every matrix once so the timed loop is DRAM reads, not H2D.
+    // Both geometries are measured: `Device` alone is the strided `mv4` path,
+    // but the engine ships the staged fetch (`Engine`'s constructor enables
+    // it), so the staged number is the one that describes production.
+    for (bool staged : {false, true}) {
+      Device cold(2048ULL << 20);
+      cold.set_vector_gemv(staged);
+      for (auto& w : pool)
+        (void)cold.dense(w.data(), nullptr, rows, x);
+      std::vector<double> samples;
+      for (size_t r = 0; r < 8; r++) {
+        const auto t0 = gch::steady_clock::now();
+        for (auto& w : pool)
+          (void)cold.dense(w.data(), nullptr, rows, x);
+        const auto t1 = gch::steady_clock::now();
+        samples.push_back(gch::duration<double, std::micro>(t1 - t0).count() /
+                          sets);
+      }
+      const double us = median(samples);
+      const double mib = double(rows) * cols * 2 / (1 << 20);
+      char label[32];
+      std::snprintf(label, sizeof label, "%s %zu",
+                    staged ? "staged" : "strided", sets);
+      std::printf("%-10s %8zu %10.2f %10.2f %10.1f\n", label, rows, mib, us,
+                  mib / 1024.0 / (us / 1e6));
+    }
+  }
   return 0;
 }
