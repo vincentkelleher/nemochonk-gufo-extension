@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <numeric>
@@ -438,23 +439,41 @@ void Engine::step(State& st, uint32_t id, const std::function<bool()>& cancel) {
     }
   };
   int linear = 0, attn = 0;
+  // Per-stage accumulators, enabled by `profile` so a real token can say where
+  // its time goes instead of a harness summing separately-built parts.
+  double t_gdp = 0, t_sparse = 0, t_moe = 0, t_read = 0, t_write = 0;
+  auto now = [] { return std::chrono::steady_clock::now(); };
+  auto since = [](auto a) {
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - a)
+        .count();
+  };
   for (auto block : blocks) {
     if (cancel && cancel())
       throw std::runtime_error("NemoChonk execution cancelled");
     auto p = "layers." + std::to_string(block.mixer) + ".";
+    auto mark = now();
     auto x = read(p + "attention_connection.reader", p + "attention_norm");
     Vec shortcut;
     if (block.ffn == 'E')
       shortcut = read(p + "shortcut_moe_reader", p + "shortcut_moe_pre_norm");
+    t_read += since(mark);
+    mark = now();
     auto y = block.kind == 'M'
                  ? gdp(st.p->gdp[linear++], p + "attention.", x, pos)
                  : sparse(st, attn++, p + "attention.", x);
+    (block.kind == 'M' ? t_gdp : t_sparse) += since(mark);
+    mark = now();
     write(p + "attention_connection", y);
+    t_write += since(mark);
     if (!block.ffn)
       continue;
     if (block.ffn == '-')
       p = "layers." + std::to_string(block.mixer + 1) + ".";
+    mark = now();
     x = read(p + "ffn_connection.reader", p + "ffn_norm");
+    t_read += since(mark);
+    mark = now();
     if (block.ffn == 'E')
       y = moe(p, x, shortcut);
     else {
@@ -462,10 +481,20 @@ void Engine::step(State& st, uint32_t id, const std::function<bool()>& cancel) {
       activate(y);
       y = project(p + "ffn.ffn.w2", y);
     }
+    t_moe += since(mark);
+    mark = now();
     write(p + "ffn_connection", y);
+    t_write += since(mark);
   }
   auto z = read("wide_residual_readout", "norm");
   std::copy(z.begin(), z.end(), st.p->frontier);
   st.p->position++;
+  if (profile) {
+    last_gdp_ms = t_gdp;
+    last_sparse_ms = t_sparse;
+    last_moe_ms = t_moe;
+    last_read_ms = t_read;
+    last_write_ms = t_write;
+  }
 }
 }  // namespace nano

@@ -49,6 +49,12 @@ struct Engine {
     bool ready = false;
   };
   std::unordered_map<std::string, GdpConst> gdp_const;
+  // In-engine stage timers. When `profile` is set, `step` records how long each
+  // stage took so a real token can be attributed directly, instead of summing
+  // parts built by separate harnesses that do not run the same code path.
+  bool profile = false;
+  double last_gdp_ms = 0, last_sparse_ms = 0, last_moe_ms = 0;
+  double last_read_ms = 0, last_write_ms = 0;
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);
