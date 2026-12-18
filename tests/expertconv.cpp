@@ -23,6 +23,8 @@ int main(int argc, char** argv) {
   }
   const size_t steps = argc > 2 ? std::stoul(argv[2]) : 120;
   Engine engine(argv[1]);
+  // Measure the best configuration available: grouped expert dispatch.
+  engine.grouped_experts = true;
   State state(1024);
   Ids feed{1, 36, 3745, 69242, 1322, 7435};
   std::printf("slab capacity %.3f GiB, working set 47.414 GiB\n",
