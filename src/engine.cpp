@@ -4,8 +4,12 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <mutex>
 #include <numeric>
+#include <thread>
 namespace nano {
 namespace {
 using Str = std::string;
@@ -105,6 +109,106 @@ const ValueTable kValues;
 inline float value_fast(uint8_t c) {
   return kValues.v[c];
 }
+// Process-wide parallelism for the scalar parts of a block.
+//
+// Several stage loops here are sets of independent serial chains: the three GDP
+// convolutions touch disjoint channel ranges, and the 24 GDP heads each own
+// their own q/k/v/gate slices and state rows. Splitting them across threads
+// reorders nothing and stays bit-identical.
+//
+// The pool is `thread_local`, so a calling thread has exclusive use of it and
+// the body pointer cannot be overwritten by another engine mid-call. The caller
+// waits until every worker has entered and left the epoch, so a late worker can
+// never touch a body that has gone out of scope.
+class WorkerPool {
+public:
+  static WorkerPool& Get() {
+    static thread_local WorkerPool pool;
+    return pool;
+  }
+  template<typename Body>
+  void Run(int n, Body& body) {
+    if (n <= 1 || threads_.empty()) {
+      for (int i = 0; i < n; i++)
+        body(i);
+      return;
+    }
+    {
+      std::lock_guard lock(m_);
+      body_ = [&body](int i) { body(i); };
+      next_ = 0;
+      limit_ = n;
+      arrived_ = 0;
+      ++epoch_;
+    }
+    cv_.notify_all();
+    for (int i = Take(); i >= 0; i = Take())
+      body(i);
+    std::unique_lock lock(m_);
+    done_.wait(lock, [&] {
+      return arrived_ == int(threads_.size()) && next_ >= limit_ &&
+             active_ == 0;
+    });
+  }
+
+private:
+  WorkerPool() {
+    const int want = int(std::thread::hardware_concurrency());
+    const int count = std::max(0, std::min(9, want) - 1);
+    try {
+      for (int w = 0; w < count; ++w)
+        threads_.emplace_back([this] { Loop(); });
+    } catch (...) {
+      stop_ = true;
+      for (auto& t : threads_)
+        if (t.joinable())
+          t.join();
+      threads_.clear();
+    }
+  }
+  ~WorkerPool() {
+    {
+      std::lock_guard lock(m_);
+      stop_ = true;
+    }
+    cv_.notify_all();
+    for (auto& t : threads_)
+      if (t.joinable())
+        t.join();
+  }
+  int Take() {
+    std::lock_guard lock(m_);
+    return next_ < limit_ ? next_++ : -1;
+  }
+  void Loop() {
+    unsigned long long seen = 0;
+    for (;;) {
+      std::unique_lock lock(m_);
+      cv_.wait(lock, [&] { return stop_ || epoch_ != seen; });
+      if (stop_)
+        return;
+      seen = epoch_;
+      ++active_;
+      ++arrived_;
+      lock.unlock();
+      for (int i = Take(); i >= 0; i = Take())
+        body_(i);
+      lock.lock();
+      --active_;
+      if (active_ == 0)
+        done_.notify_all();
+    }
+  }
+
+  std::mutex m_;
+  std::condition_variable cv_, done_;
+  std::vector<std::thread> threads_;
+  std::function<void(int)> body_;
+  int next_ = 0, limit_ = 0, active_ = 0, arrived_ = 0;
+  unsigned long long epoch_ = 0;
+  bool stop_ = false;
+};
+
 // Silu(x) = x * sigmoid(x). Must stay as `x * sig(x)` with `sig` computing the
 // reciprocal first: rewriting it as `x / (1 + exp(-x))` is the same real number
 // but a different sequence of float operations, and it moved the trace by one
@@ -250,8 +354,7 @@ Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
   const auto& a = c.a;
   const auto& bias = c.bias;
   const auto& w = c.w;
-  size_t offset = 0;
-  auto conv = [&](Vec& z, const Vec& f) {
+  auto conv = [&](Vec& z, const Vec& f, size_t offset) {
     const size_t n = z.size();
     // Stage the three history rows once. The taps only depend on `i`, not on
     // the loop order, so this is the same arithmetic with the ring indexing
@@ -268,13 +371,26 @@ Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
       out_row[offset + i] = pack(z[i]);
       z[i] = bf(silu(sum));
     }
-    offset += n;
   };
-  conv(q, c.fq);
-  conv(k, c.fk);
-  conv(v, c.fv);
+  // The three convolutions write disjoint channel ranges of the same history
+  // row, so running them concurrently changes no arithmetic. Each was a serial
+  // pass of up to 9,216 channels with a Silu per element.
+  {
+    auto pass = [&](int which) {
+      if (which == 0)
+        conv(q, c.fq, 0);
+      else if (which == 1)
+        conv(k, c.fk, q.size());
+      else
+        conv(v, c.fv, q.size() + k.size());
+    };
+    WorkerPool::Get().Run(3, pass);
+  }
   Vec out(1536);
-  for (int h = 0; h < 24; h++) {
+  // The 24 heads are independent: each owns q[128h..), k[384h..), v[192h..),
+  // gate[64h..), out[64h..) and its own 64x128 state rows, and no head reads
+  // another's. Splitting them across threads therefore reorders nothing.
+  auto head = [&](int h) {
     float d = decay[h] + bias[h];
     float retain =
         std::exp(-std::exp(a[h]) *
@@ -300,7 +416,8 @@ Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
           bf(dot(query, mem, 128) / std::sqrt(128.f)) * gate[i] * sig(gate[i]);
     }
     norm(out.data() + 64 * h, 64, w.data() + 64 * h);
-  }
+  };
+  WorkerPool::Get().Run(24, head);
   return project(p + "wo", out);
 }
 Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {

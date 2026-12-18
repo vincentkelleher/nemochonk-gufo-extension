@@ -64,32 +64,30 @@ int main(int argc, char**) {
   require(reference.counters().expert_evictions == 0,
           "reference device evicted a resident expert");
 
-  // (1) Steady state. A slab already exhausted by decoy experts must still
-  // settle into zero uploads for a small working set: slots are recycled, not
-  // leaked. This is the decode-loop shape — the slab is full long before the
-  // real routing pattern repeats.
+  // (1) Steady state, in the shape production actually runs: the slab is filled
+  // with the working set first (`Engine::preload_experts` does exactly this at
+  // load), and decode then moves no expert weights at all.
+  //
+  // The previous test filled the slab with decoys and asserted the upload count
+  // settled. That was the LRU design: slots were recycled, so a decoy could be
+  // displaced and the working set eventually became resident. A permanent store
+  // cannot reclaim a slot, which is the point - it trades a bounded cold read
+  // once for zero steady-state traffic, and it therefore has to be *filled*.
   constexpr size_t slab_slots = 5;
   Device tiny(slab_slots * slot_bytes);
   require(tiny.expert_slab_capacity() == slab_slots * slot_bytes,
           "slab capacity not honoured");
   const auto& c = tiny.counters();
-  // Fill every slot with experts the working set will not reuse.
-  for (size_t id = pool - slab_slots; id < pool; ++id)
+  for (size_t id = 0; id < working; ++id)
     (void)tiny.expert(experts[id].data.data(), experts[id].scale.data(), rows,
                       x);
   require(tiny.counters().expert_mallocs == 0,
-          "decoy pass exhausted the slab into throwaway buffers");
-  require(tiny.expert_cached_bytes() == slab_slots * slot_bytes,
-          "decoy pass did not fill the slab");
+          "filling the slab exhausted it into throwaway buffers");
+  require(tiny.expert_cached_bytes() == working * slot_bytes,
+          "the working set did not fit the slab");
   tiny.reset_counters();
-  size_t h2d_calls_before_pass = 0, evictions_before_pass = 0;
-  for (size_t id = 0; id < working; ++id) {
-    auto got =
-        tiny.expert(experts[id].data.data(), experts[id].scale.data(), rows, x);
-    require(same(got, want[id]),
-            "cold expert output differs from a fresh upload");
-  }
   for (int pass = 0; pass < 4; ++pass) {
+    const size_t before = c.expert_mallocs;
     for (size_t id = 0; id < working; ++id) {
       auto got = tiny.expert(experts[id].data.data(), experts[id].scale.data(),
                              rows, x);
@@ -101,63 +99,80 @@ int main(int argc, char**) {
                 << " h2d MiB " << double(c.h2d_bytes) / (1 << 20) << " mallocs "
                 << c.expert_mallocs << " evictions " << c.expert_evictions
                 << '\n';
-    // The stop-growing assertion: once the working set has been seen, decode
-    // must stop moving expert weights.
-    const size_t settled = c.h2d_calls;
-    if (pass) {
-      require(settled == h2d_calls_before_pass,
-              "steady state kept uploading expert weights");
-      require(c.expert_mallocs == 0,
-              "steady state allocated a throwaway buffer");
-      require(c.expert_evictions == evictions_before_pass,
-              "steady state evicted a resident expert");
-    }
-    h2d_calls_before_pass = settled;
-    evictions_before_pass = c.expert_evictions;
+    // `h2d_calls` also counts the activation upload every projection performs,
+    // so it cannot distinguish a weight copy from an activation copy. What
+    // proves residency is that no expert was staged into a throwaway buffer and
+    // nothing was evicted: a resident expert is served from the slab.
+    require(c.expert_mallocs == before,
+            "a resident expert set was re-staged into throwaway buffers");
+    require(c.expert_evictions == 0,
+            "a permanent store must not evict a resident expert");
   }
 
-  // (2) Churn: the whole pool against five slots, from a cold device. Every
-  // access misses, but the cost is bounded by the working set and nothing is
-  // allocated per call.
+  // (2) Oversubscribed: the whole pool against five slots, from a cold device.
+  // Five experts become permanent and the remaining seven are staged per call,
+  // which is a bounded copy with no eviction and no bucket growth. This is the
+  // honest cost of a slab smaller than the working set: more traffic, but no
+  // thrash and no allocation, so the numbers mean something.
   Device churn(slab_slots * slot_bytes);
   const auto& cc = churn.counters();
-  size_t previous = 0;
-  for (int pass = 0; pass < 3; ++pass) {
-    for (size_t id = 0; id < pool; ++id) {
-      auto got = churn.expert(experts[id].data.data(), experts[id].scale.data(),
-                              rows, x);
-      // A recycled slot must be bit-identical to a fresh upload.
-      require(same(got, want[id]),
-              "recycled slot output differs from a fresh upload");
-    }
-    const size_t calls = cc.h2d_calls - previous;
-    previous = cc.h2d_calls;
-    if (verbose)
-      std::cout << "churn pass " << pass << ": h2d calls/step " << calls
-                << " mallocs " << cc.expert_mallocs << " evictions "
-                << cc.expert_evictions << std::endl;
-    require(calls == 2 * pool,
-            "churn did not upload exactly the pass's experts");
-    require(cc.expert_mallocs == 0,
-            "churn allocated throwaway buffers instead of reusing slots");
+  for (size_t id = 0; id < pool; ++id) {
+    auto got = churn.expert(experts[id].data.data(), experts[id].scale.data(),
+                            rows, x);
+    // A staged or slab-resident expert must be bit-identical either way.
+    require(same(got, want[id]),
+            "outsized-pool output differs from a fresh upload");
   }
-  require(cc.expert_evictions > 0, "churn never recycled a slot");
-  // A full rotation costs the same every time: a bounded cache, not a leak.
+  require(cc.expert_evictions == 0,
+          "a permanent store evicted a resident expert");
+  require(churn.expert_cached_bytes() == slab_slots * slot_bytes,
+          "the slab did not fill with the first experts it saw");
+  if (verbose)
+    std::cout << "oversubscribed: cached " << churn.expert_cached_bytes()
+              << " bytes, mallocs " << cc.expert_mallocs << " evictions "
+              << cc.expert_evictions << " h2d calls " << cc.h2d_calls
+              << std::endl;
+  // The five that fit stay resident, so a repeat pass is strictly cheaper than
+  // the cold one: only the seven that do not fit are copied again.
+  churn.reset_counters();
+  for (size_t id = 0; id < pool; ++id)
+    (void)churn.expert(experts[id].data.data(), experts[id].scale.data(), rows,
+                       x);
+  const size_t first_pass = cc.h2d_calls;
+  churn.reset_counters();
+  for (size_t id = 0; id < pool; ++id)
+    (void)churn.expert(experts[id].data.data(), experts[id].scale.data(), rows,
+                       x);
+  const size_t repeat = cc.h2d_calls;
+  if (verbose)
+    std::cout << "oversubscribed: cold pass " << first_pass << ", repeat "
+              << repeat << " h2d calls" << std::endl;
+  require(repeat <= first_pass, "a repeat pass cost more than the cold one");
+  // Repeat passes cost the same as each other: the resident five stay resident
+  // and the other seven are copied every pass. `expert_mallocs` counts the
+  // per-call staging buckets, which is expected here because the slab is too
+  // small - what must not happen is *growth* beyond one bucket per non-resident
+  // expert per pass.
+  const size_t mallocs_before = cc.expert_mallocs;
   churn.reset_counters();
   for (size_t id = 0; id < pool; ++id)
     (void)churn.expert(experts[id].data.data(), experts[id].scale.data(), rows,
                        x);
   const size_t first = cc.h2d_calls;
-  const size_t first_evictions = cc.expert_evictions;
+  const size_t mallocs_first = cc.expert_mallocs;
+  churn.reset_counters();
   for (size_t id = 0; id < pool; ++id)
     (void)churn.expert(experts[id].data.data(), experts[id].scale.data(), rows,
                        x);
-  const size_t second = cc.h2d_calls - first;
+  const size_t second = cc.h2d_calls;
   if (verbose)
-    std::cout << "bounded: pass1 " << first << " pass2 " << second << " calls, "
-              << first_evictions << " evictions in pass 1" << std::endl;
-  require(first == second, "a full rotation changed cost between passes");
-  require(cc.expert_mallocs == 0, "bounded rotation allocated buffers");
+    std::cout << "bounded: pass1 " << first << " pass2 " << second
+              << " calls, staging buckets " << mallocs_before << " -> "
+              << mallocs_first << " -> " << cc.expert_mallocs << std::endl;
+  require(first == second, "a repeat pass changed cost between passes");
+  require(cc.expert_mallocs == mallocs_first,
+          "a repeat pass allocated more staging buckets than the previous one");
+  require(cc.expert_evictions == 0, "a repeat pass evicted a resident expert");
 
   // (3) An expert larger than the whole slab cannot be resident. It must still
   // answer correctly through the fallback, and the fallback must be counted.
