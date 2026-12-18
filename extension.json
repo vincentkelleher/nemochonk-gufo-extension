@@ -178,6 +178,14 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_moeprofile": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
+  "nemochonk_e2e": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
