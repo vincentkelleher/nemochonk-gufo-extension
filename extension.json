@@ -182,6 +182,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_median": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_e2e": {
    "role": "test",
    "requires": ["testing", "hip"]

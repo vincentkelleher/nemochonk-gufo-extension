@@ -944,6 +944,15 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
   Buffer dcols(sizeof(int) * njobs), doffs(sizeof(int) * njobs);
   dcols.upload(hcols.data(), sizeof(int) * njobs);
   doffs.upload(hoffs.data(), sizeof(int) * njobs);
+  // Count this launch. `gemv`/`mvBatch` did not increment `launches` at all, so
+  // the counter could not see the saving from batching the projections through
+  // this path - it reported the same 181/token before and after. Count the
+  // batch as one launch, matching what it replaces in round-trip terms.
+  b.counters.launches += 1;
+  b.counters.h2d_calls += njobs;  // one activation upload per job
+  b.counters.h2d_bytes += total_in * 4;
+  b.counters.d2h_calls += 1;  // one result download for the whole batch
+  b.counters.d2h_bytes += total_rows * 4;
   mvBatch<<<unsigned(total_rows), 128>>>(
       static_cast<const void* const*>(b.p_w.p),
       static_cast<const uint8_t* const*>(b.p_s.p),
