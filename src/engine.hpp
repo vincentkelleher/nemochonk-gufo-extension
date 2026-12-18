@@ -80,6 +80,9 @@ struct Engine {
   // through six matrices per layer, so the caller quantizes once per layer
   // instead of six times.
   Vec project(const std::string&, const Vec&, const Vec& quantized);
+  // One batched launch for projections that all read `x`; empty on any reason
+  // to fall back to single calls.
+  std::vector<Vec> batch(const std::vector<std::string>&, const Vec&);
   Vec gdp(GDP&, const std::string&, const Vec&, size_t);
   // The mixer, split so its six projections can be issued as one batch while
   // the rest of the block is shared verbatim with the single-call path.

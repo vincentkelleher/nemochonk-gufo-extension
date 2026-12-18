@@ -458,11 +458,54 @@ Vec Engine::gdp_rest(GDP& state, const Str& p, const Vec& x, size_t pos, Vec& q,
   WorkerPool::Get().Run(24, head);
   return project(p + "wo", out);
 }
+// Issue one batched launch for a set of projections that all read `x`, and
+// return the results in argument order. Each name is resolved against
+// `weights.at(name + ".weight")`. Returns an empty vector when any projection
+// is scale-quantized or shape-mismatched, or when the device refuses the batch,
+// so the caller can fall back to single calls without changing arithmetic.
+//
+// `gemv` keeps every row's reduction order, so a batched result is
+// bit-identical to the same projection issued alone.
+std::vector<Vec> Engine::batch(const std::vector<std::string>& names,
+                               const Vec& x) {
+  std::vector<GemvJob> jobs;
+  jobs.reserve(names.size());
+  for (const auto& name : names) {
+    auto it = weights.tensors.find(name + ".weight");
+    if (it == weights.tensors.end() || it->second.cols != x.size() ||
+        it->second.bytes != 2 * it->second.rows * it->second.cols ||
+        weights.tensors.count(name + ".qscale_weight"))
+      return {};
+    jobs.push_back({it->second.ptr, nullptr, x.data(), it->second.rows,
+                    it->second.cols, false});
+  }
+  std::vector<Vec> out;
+  try {
+    out = gpu.gemv(jobs);
+  } catch (...) {
+    return {};
+  }
+  if (out.size() != jobs.size())
+    return {};
+  // `project` rounds every non-head, non-gate output to BF16; match that here
+  // so a batched value equals the single-call value bit for bit.
+  for (size_t i = 0; i < out.size(); i++) {
+    if (out[i].size() != jobs[i].rows)
+      return {};
+    if (names[i] != "output" && !names[i].ends_with(".gate"))
+      for (float& a : out[i])
+        a = bf(a);
+  }
+  return out;
+}
 Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
   size_t pos = st.p->position;
   auto& row = st.rows.at(pos).layers[layer];
-  auto q = project(p + "wq", x), k = project(p + "wk", x),
-       v = project(p + "wv", x);
+  // wq/wk/wv all read `x`; one launch serves them instead of three.
+  auto proj = batch({p + "wq", p + "wk", p + "wv"}, x);
+  auto q = proj.empty() ? project(p + "wq", x) : std::move(proj[0]);
+  auto k = proj.empty() ? project(p + "wk", x) : std::move(proj[1]);
+  auto v = proj.empty() ? project(p + "wv", x) : std::move(proj[2]);
   for (int i = 0; i < 2; ++i) {
     put(row, i, &k[128 * i]);
     put(row, i + 2, &v[128 * i]);
