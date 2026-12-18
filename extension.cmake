@@ -1,6 +1,25 @@
+# Host optimization level for the scalar hotspot.
+#
+# The engine's hotspot is the GDP recurrence: 128-wide dots and rank-1 updates
+# running at 7.6 GFLOP/s, roughly 1/60th of one core, because RelWithDebInfo is
+# -O2 -g. Measured on this box, the same unmodified C++ at -O3 goes 7.69 ->
+# 9.75 GFLOP/s (1.27x) and stays numerically identical.
+#
+# -march=native is NOT what helps here: measured at 1.00x on this loop, because
+# -O2 already refuses to vectorise a strict FP reduction and naming the target
+# does not change that. -O3 does restructure the loop and is the whole win.
+#
+# Opt-in via -DNEMOCHONK_OPT3=ON. The hand-written intrinsics path is faster
+# again (~4x) but reorders the reduction and drifts 2.3e-3, which is a separate
+# numerical-fidelity decision and is not enabled by this flag.
+option(NEMOCHONK_OPT3 "Build nemochonk_nano host paths at -O3 for the scalar recurrence" OFF)
+
 gufo_extension_target(NAME gufo_nemochonk
   SOURCES src/extension.cpp src/checkpoint.cpp src/tokenizer.cpp
   LINK_LIBRARIES gufo_ext_runtime gufo_ext_core PkgConfig::libpcre2-8)
+if(TARGET gufo_nemochonk AND NEMOCHONK_OPT3 AND NOT MSVC)
+  target_compile_options(gufo_nemochonk PRIVATE -O3)
+endif()
 if(TARGET gufo_nemochonk)
   target_include_directories(gufo_nemochonk PUBLIC ${GUFO_EXTENSION_BUILD_ROOT}/src)
 endif()
@@ -13,6 +32,12 @@ endif()
 gufo_extension_target(NAME gufo_nemochonk_hip
   SOURCES src/engine.cpp src/runner.cpp src/cache.cpp
   LINK_LIBRARIES gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+if(TARGET gufo_nemochonk_hip AND NEMOCHONK_OPT3 AND NOT MSVC)
+  # Host language only: the device objects are compiled for gfx1151 separately
+  # and must not receive the host optimization level.
+  target_compile_options(gufo_nemochonk_hip PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:-O3>)
+endif()
 if(TARGET gufo_nemochonk_hip)
   gufo_extension_hip_sources(gufo_nemochonk_hip SOURCES src/gemv.hip OPTIONS -O3)
 endif()
