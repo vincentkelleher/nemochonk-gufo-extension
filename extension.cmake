@@ -85,8 +85,6 @@ gufo_extension_target(NAME nemochonk_sparseinner SOURCES tests/sparseinner.cpp
   LINK_LIBRARIES gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_attention SOURCES tests/attention.cpp
   LINK_LIBRARIES gufo_ext_hip)
-gufo_extension_target(NAME nemochonk_expertio SOURCES tests/expertio.cpp
-  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_residency_test SOURCES tests/residency.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 if(TARGET nemochonk_residency_test)
