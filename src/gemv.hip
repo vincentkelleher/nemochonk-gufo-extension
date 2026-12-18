@@ -199,6 +199,78 @@ __global__ void mv4(const void* w, const uint8_t* scale, const float* x,
     y[row] = partial[quarter * 128];
 }
 
+// Multi-token GEMV: one weight row read, `kTokens` output rows.
+//
+// Layout: `x` is [kTokens][cols] (token-major), `y` is [kTokens][rows].
+// Bit-identity is preserved by construction: thread `t` still sums elements
+// t, t+128, ... for each token independently, and each token's 128 partials are
+// tree-reduced exactly as `mv` does. The only change is that one weight load
+// serves every token in the group, instead of being re-fetched per token.
+//
+// The weight read is the term that matters: a dense projection at 3072 wide
+// costs 6 KiB of weights per row but only 12 KiB of activations per *token*, so
+// for T tokens a per-token GEMV reads T x the weights while a grouped one reads
+// them once. That is what makes prompt processing quadratic in weight traffic
+// today.
+constexpr int kTokenGroup = 8;
+
+template<bool expert>
+__global__ void mv_tokens(const void* w, const uint8_t* scale, const float* x,
+                          float* y, int cols, int rows, int tokens) {
+  __shared__ float partial[128 * kTokenGroup];
+  const int t = threadIdx.x;
+  float sum[kTokenGroup];
+#pragma unroll
+  for (int k = 0; k < kTokenGroup; k++)
+    sum[k] = 0.f;
+  const int row = blockIdx.x;
+  if (row < rows) {
+    if constexpr (expert) {
+      for (int i = t; i < cols / 2; i += 128) {
+        const int k = row * (cols / 2) + i;
+        const unsigned q = static_cast<const uint8_t*>(w)[k];
+        const float s = __uint_as_float(unsigned(scale[k / 16]) << 23);
+        const float w0 = s * e2m1(q);
+        const float w1 = s * e2m1(q >> 4);
+#pragma unroll
+        for (int j = 0; j < kTokenGroup; j++) {
+          if (j < tokens) {
+            const float* xj = x + size_t(j) * cols;
+            sum[j] += w0 * xj[2 * i] + w1 * xj[2 * i + 1];
+          }
+        }
+      }
+    } else {
+      for (int i = t; i < cols; i += 128) {
+        const float val = __uint_as_float(
+            unsigned(static_cast<const uint16_t*>(w)[row * cols + i]) << 16);
+#pragma unroll
+        for (int j = 0; j < kTokenGroup; j++)
+          if (j < tokens)
+            sum[j] += val * x[size_t(j) * cols + i];
+      }
+    }
+  }
+#pragma unroll
+  for (int j = 0; j < kTokenGroup; j++)
+    partial[j * 128 + t] = sum[j];
+  __syncthreads();
+  for (int stride = 64; stride; stride /= 2) {
+    if (t < stride) {
+#pragma unroll
+      for (int j = 0; j < kTokenGroup; j++)
+        if (j < tokens)
+          partial[j * 128 + t] += partial[j * 128 + t + stride];
+    }
+    __syncthreads();
+  }
+  if (t == 0 && row < rows) {
+#pragma unroll
+    for (int j = 0; j < kTokenGroup; j++)
+      if (j < tokens)
+        y[size_t(j) * rows + row] = partial[j * 128];
+  }
+}
 // Two rank-indexed GEMVs with the activation kept on the GPU. Pointers are
 // kernel arguments, not a series of per-token metadata uploads.
 constexpr int latent = 768, hidden = 4096, ranks = 10;
@@ -493,6 +565,9 @@ struct Device::Storage {
     return buf;
   }
   Buffer slab, routed_lut;
+  // Token-group staging for `dense_tokens`.
+  Buffer tok_in, tok_out;
+  size_t tok_in_n = 0, tok_out_n = 0;
   size_t slab_capacity = 0;  // bytes the pool can ever hold
   size_t slot_bytes = 0;  // footprint of one slot, fixed by the first request
   size_t slot_count = 0;
@@ -959,6 +1034,64 @@ Vec Device::expert(const void* w, const void* scale, size_t rows,
       static_cast<const std::byte*>(b.stage_expert(w, scale, data_bytes, keep));
   return b.run<true>(dev, reinterpret_cast<const uint8_t*>(dev) + data_bytes,
                      rows, x);
+}
+std::vector<Vec> Device::dense_tokens(const void* w, const float* s,
+                                      size_t rows, const std::vector<Vec>& xs) {
+  auto& b = *buffers;
+  const size_t n = xs.size();
+  if (n == 0 || n > size_t(kTokenGroup))
+    throw std::invalid_argument("invalid token group");
+  const size_t cols = xs[0].size();
+  for (const auto& x : xs)
+    if (x.size() != cols)
+      throw std::invalid_argument("ragged token group");
+  // Reuse the single-token path for the weight upload/scaling so both share one
+  // cached copy, then run the grouped kernel against it.
+  std::vector<Vec> out;
+  if (n == 1) {
+    out.push_back(dense(w, s, rows, xs[0]));
+    return out;
+  }
+  auto [it, inserted] = b.dense.try_emplace(w, 2 * cols * rows);
+  if (inserted) {
+    it->second.upload(w, cols * rows * 2);
+    if (s) {
+      b.scales.upload(s, cols * rows / 32 * 4);
+      scale_weights<<<unsigned((cols * rows + 255) / 256), 256>>>(
+          static_cast<uint16_t*>(it->second.p), static_cast<float*>(b.scales.p),
+          int(cols * rows));
+      check(hipGetLastError());
+    }
+    b.bytes += 2 * cols * rows;
+  }
+  // Token-major staging: token j occupies [j*cols, (j+1)*cols).
+  Buffer& in = b.tok_in;
+  const size_t need = n * cols;
+  if (!in.p || b.tok_in_n < need) {
+    in = Buffer(need * sizeof(float));
+    b.tok_in_n = need;
+  }
+  for (size_t j = 0; j < n; j++)
+    check(hipMemcpy(static_cast<std::byte*>(in.p) + j * cols * sizeof(float),
+                    xs[j].data(), cols * sizeof(float), hipMemcpyHostToDevice));
+  Buffer& ob = b.tok_out;
+  const size_t oneed = n * rows;
+  if (!ob.p || b.tok_out_n < oneed) {
+    ob = Buffer(oneed * sizeof(float));
+    b.tok_out_n = oneed;
+  }
+  b.counters.launches += 1;
+  mv_tokens<false><<<unsigned(rows), 128>>>(
+      it->second.p, nullptr, static_cast<const float*>(in.p),
+      static_cast<float*>(ob.p), int(cols), int(rows), int(n));
+  check(hipGetLastError());
+  std::vector<float> all(oneed);
+  check(hipMemcpy(all.data(), ob.p, oneed * sizeof(float),
+                  hipMemcpyDeviceToHost));
+  out.resize(n);
+  for (size_t j = 0; j < n; j++)
+    out[j].assign(all.begin() + j * rows, all.begin() + (j + 1) * rows);
+  return out;
 }
 std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
   std::vector<Vec> out(jobs.size());

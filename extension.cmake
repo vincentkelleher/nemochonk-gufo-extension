@@ -114,6 +114,8 @@ gufo_extension_target(NAME nemochonk_prefill SOURCES tests/prefill.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_prefillparity SOURCES tests/prefillparity.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+gufo_extension_target(NAME nemochonk_tokengemv SOURCES tests/tokengemv.cpp
+  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_bwbench SOURCES tests/bwbench.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_phases SOURCES tests/phases.cpp

@@ -68,6 +68,11 @@ struct Device {
   // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
   // copied once into a device slab and reused until the slab is full.
   Vec dense(const void* bf, const float* scale, size_t rows, const Vec& x);
+  // `x.size()` tokens through one weight read. `xs[j]` is token j's activation
+  // vector; results come back in the same order. Each result is bit-identical
+  // to the corresponding single-token `dense` call.
+  std::vector<Vec> dense_tokens(const void* bf, const float* scale, size_t rows,
+                                const std::vector<Vec>& xs);
   Vec expert(const void* packed, const void* scale, size_t rows, const Vec& x);
   // All jobs in one launch and one device-to-host copy. Results are returned in
   // job order; each is bit-identical to the corresponding single call because

@@ -194,6 +194,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_tokengemv": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_e2e": {
    "role": "test",
    "requires": ["testing", "hip"]
