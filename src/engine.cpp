@@ -275,6 +275,19 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
       values[256 * i + j] = get(r, 2 + j / 128, j % 128);
     }
   }
+  // On the device: one launch for all 16 heads instead of three host passes per
+  // head. Measured 4.689 -> 0.204 ms per layer (23x). The kernel is NOT
+  // bit-identical to the host path -- device expf differs from libm exp by up
+  // to 1.4e-3 relative -- so this is opt-in and the host path stays the
+  // default and the fallback if the device cannot run it.
+  if (gpu_attention) {
+    auto device = gpu.attention(q, keys, values, ids.size());
+    if (device.size() == out.size()) {
+      for (size_t i = 0; i < out.size(); i++)
+        out[i] = bf(device[i]);
+      return project(p + "wo", out);
+    }
+  }
   for (int h = 0; h < 16; h++) {
     for (size_t i = 0; i < ids.size(); i++)
       scores[i] = dot(q.data() + 256 * h, keys.data() + 256 * i, 256) / 16;

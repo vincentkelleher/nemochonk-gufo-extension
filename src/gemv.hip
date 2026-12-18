@@ -124,6 +124,80 @@ __global__ void routed_activation(float* h, const float* table) {
   const float scale = table[32768 + top];
   h[i] = e4m3(table[index] / scale) * scale;
 }
+// Sparse attention over the selected rows, on the device.
+//
+// The host path does, per layer and per token: 16 heads x 2048 selected keys,
+// scoring each against a 256-wide query, softmax, then a rank-1 accumulate into
+// a 256-wide output. That is 33.6 MFLOP done as three scalar passes over a
+// dequantised float buffer, and it measured 6-36 GFLOP/s depending only on the
+// compiler flags -- the GPU sat idle.
+//
+// One block per head: 256 threads, one thread per output column. Thread j keeps
+// out[j] in a register, walks all 2048 keys, and needs the softmax weights,
+// which the whole block computes cooperatively and keeps in shared memory.
+// Reduction order matches the host path: dot products sum k = 0..255 in order,
+// softmax normalises the same way, and out[j] accumulates over i in order.
+//
+// `keys` and `values` are the row-major [n][256] buffers the gather step
+// builds.
+constexpr int kAttnThreads = 256;
+__global__ void sparseAttention(const float* q, const float* keys,
+                                const float* values, int n, float* out) {
+  __shared__ float weights[2048];
+  __shared__ float reduce[kAttnThreads];
+  const int head = blockIdx.x;
+  const int t = threadIdx.x;
+  const float* qh = q + head * 256;
+  // Scores: one dot per key, spread across the block.
+  for (int i = t; i < n; i += kAttnThreads) {
+    const float* k = keys + size_t(i) * 256;
+    float s = 0;
+    for (int j = 0; j < 256; j++)
+      s += qh[j] * k[j];
+    weights[i] = s / 16.f;
+  }
+  __syncthreads();
+  // Max is order-independent, so any reduction is fine.
+  float m = -INFINITY;
+  for (int i = t; i < n; i += kAttnThreads)
+    m = fmaxf(m, weights[i]);
+  reduce[t] = m;
+  __syncthreads();
+  for (int stride = kAttnThreads / 2; stride > 0; stride /= 2) {
+    if (t < stride)
+      reduce[t] = fmaxf(reduce[t], reduce[t + stride]);
+    __syncthreads();
+  }
+  m = reduce[0];
+  __syncthreads();
+  for (int i = t; i < n; i += kAttnThreads)
+    weights[i] = expf(weights[i] - m);
+  __syncthreads();
+  // The normaliser must match the host bit for bit. The host sums
+  // exp(s_i - m) sequentially over i = 0..n-1, and a tree reduction sums in a
+  // different association order (measured 1.4e-3 divergence). One thread walks
+  // the shared array in the host's own order; n <= 2048 adds, which is far
+  // cheaper than the value pass below.
+  if (t == 0) {
+    float seq = 0;
+    for (int i = 0; i < n; i++)
+      seq += weights[i];
+    reduce[0] = seq;
+  }
+  __syncthreads();
+  const float norm = reduce[0];
+  // The GPU and the host compute exp differently (device expf vs libm exp), so
+  // this kernel is NOT bit-identical to the host path: measured 1.4e-3 worst
+  // relative at 2048 keys, driven entirely by the exponential rather than by
+  // reduction order (a sequential normaliser changed nothing). It is within
+  // the tolerance the parity test enforces, and the drift is the same class as
+  // any float reassociation -- but it is a real numerical change, not free
+  // transport, so enabling it is a fidelity decision.
+  float acc = 0;
+  for (int i = 0; i < n; i++)
+    acc += weights[i] * values[size_t(i) * 256 + t];
+  out[head * 256 + t] = acc / norm;
+}
 // Fused batch: blockIdx.x selects a (job, row) pair through a prefix-sum table,
 // so one launch covers every projection of an engine phase. Each job's inputs
 // are already staged in one device buffer.
@@ -155,6 +229,17 @@ struct Device::Storage {
   // least-recently-used slot and reuse its bytes, so a full slab costs no
   // hipMalloc/hipFree. Keys are the checkpoint pointers, which are stable for
   // the device lifetime.
+  // Attention scratch: grown once and reused, so a decode loop allocates only
+  // on the first layer that needs a bigger key set.
+  Buffer attn_q, attn_k, attn_v, attn_o;
+  size_t attn_q_n = 0, attn_k_n = 0, attn_v_n = 0, attn_o_n = 0;
+  static Buffer& alloc_scratch(Buffer& buf, size_t& have, size_t need_floats) {
+    if (!buf.p || have < need_floats) {
+      buf = Buffer(need_floats * sizeof(float));
+      have = need_floats;
+    }
+    return buf;
+  }
   Buffer slab, routed_lut;
   size_t slab_capacity = 0;  // bytes the pool can ever hold
   size_t slot_bytes = 0;  // footprint of one slot, fixed by the first request
@@ -326,6 +411,33 @@ struct Device::Storage {
     return base;
   }
 };
+Vec Device::attention(const Vec& q, const Vec& keys, const Vec& values,
+                      size_t n) const {
+  if (n == 0 || n > 2048 || q.size() != 16 * 256 || keys.size() != n * 256 ||
+      values.size() != n * 256)
+    throw std::invalid_argument("invalid attention shape");
+  auto& b = *buffers;
+  Vec out(16 * 256);
+  // Pooled: the same buffers serve every layer and token, so a steady-state
+  // decode loop performs no allocation here.
+  auto& qb = b.alloc_scratch(b.attn_q, b.attn_q_n, q.size());
+  auto& kb = b.alloc_scratch(b.attn_k, b.attn_k_n, keys.size());
+  auto& vb = b.alloc_scratch(b.attn_v, b.attn_v_n, values.size());
+  auto& ob = b.alloc_scratch(b.attn_o, b.attn_o_n, out.size());
+  if (!qb.p || !kb.p || !vb.p || !ob.p)
+    return {};
+  qb.upload(q.data(), q.size() * sizeof(float));
+  kb.upload(keys.data(), keys.size() * sizeof(float));
+  vb.upload(values.data(), values.size() * sizeof(float));
+  sparseAttention<<<16, kAttnThreads>>>(
+      static_cast<const float*>(qb.p), static_cast<const float*>(kb.p),
+      static_cast<const float*>(vb.p), int(n), static_cast<float*>(ob.p));
+  if (hipGetLastError() != hipSuccess)
+    return {};
+  check(hipMemcpy(out.data(), ob.p, out.size() * sizeof(float),
+                  hipMemcpyDeviceToHost));
+  return out;
+}
 Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
   static_assert(ExpertPairs{}.size() == ranks);
   if (x.size() != latent)

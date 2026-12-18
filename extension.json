@@ -166,6 +166,10 @@
     "hip"
    ]
   },
+  "nemochonk_attnparity": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [

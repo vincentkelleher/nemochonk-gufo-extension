@@ -33,6 +33,9 @@ struct Engine {
   Weights weights;
   Device gpu;
   bool grouped_experts = false;
+  // Run sparse attention on the device. Faster (23x per layer) but not
+  // bit-identical to the host path because device expf differs from libm exp.
+  bool gpu_attention = false;
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);

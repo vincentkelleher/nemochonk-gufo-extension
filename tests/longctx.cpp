@@ -53,6 +53,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   Engine engine(argv[1]);
+  // Measure the best configuration: grouped experts and the device attention.
+  engine.grouped_experts = true;
+  engine.gpu_attention = true;
   std::vector<size_t> positions;
   for (int i = 2; i < argc; i++)
     positions.push_back(std::strtoul(argv[i], nullptr, 10));

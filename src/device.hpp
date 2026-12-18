@@ -47,6 +47,12 @@ struct Device {
   const DeviceCounters& counters() const;
   void reset_counters();
   Vec routed(const ExpertPairs& weights, const Vec& x);
+  // Sparse attention for all heads in one launch. `q` is heads*256, `keys` and
+  // `values` are n*256 row-major as the gather builds them, and the result is
+  // heads*256. Returns an empty vector (host must fall back) if allocation
+  // fails, so a device problem cannot silently produce wrong attention.
+  Vec attention(const Vec& q, const Vec& keys, const Vec& values,
+                size_t n) const;
   ~Device();
   // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
   // copied once into a device slab and reused until the slab is full.
