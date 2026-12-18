@@ -14,6 +14,12 @@ hf download mistralai/NemoChonk-Nano-95B-A7B-Preview \
 
 Only that exact revision is accepted. `params.json`, `tekken.json`, `consolidated.safetensors.index.json` and all four `consolidated-*-of-00004.safetensors` files must be present. The CPU probe checks the config signature and shard sizes. The factory checks full SHA-256 digests, including each shard's header, before inference. This deliberately costs a full sequential read at startup. Do not edit the metadata to change context.
 
+### Optional dual-disk safetensors layout
+
+For the pinned release with shard 1 on the primary and shard 3 on the secondary filesystem, `python3 tools/balance.py "$MODEL" /absolute/secondary/directory` (Python 3.11+) verifies SHA-256, reuses both large shards and splits the tensors from shards 2 and 4 by byte count. The secondary directory must exist. Allow 12 GB free per disk. Both `balanced/` output directories must be new; interrupted writes are not resumed. The originals remain required for the symlinks. No weights are requantized. Pass `--model "$MODEL/balanced"` to select this layout; use the original path to revert. The loader pins both complete layouts independently; mixing shards fails verification.
+
+Use `python3 tests/balance_test.py` for the weight-free test. On this two-NVMe host, `python3 tools/dual_disk_load.py "$MODEL/balanced" /path/to/nemochonk_host_test` advises the OS to release clean pages for those shards and samples whole-device reads during full verification. Avoid unrelated I/O during measurement.
+
 ## Build
 
 Use Gufo's Linux [build dependencies](https://github.com/gufo-org/gufo/blob/616aafff9f1a7f34e5614e7b950dbad840685812/docs/install.md) plus `libpcre2-8` with Unicode support. All runtime code is native C++20 and HIP. PCRE2 is dynamically linked through pkg-config. The examples below use dedicated build trees outside the source checkout. Set `EXT` to this repository before changing directory.
