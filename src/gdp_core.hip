@@ -37,9 +37,8 @@ void check(hipError_t e) {
 constexpr int kHeads = 24, kRowsPerHead = 64, kWidth = 128;
 constexpr int kKeys = 72;  // 3 Householder keys per head
 [[maybe_unused]] constexpr int kKeysUnused = kKeys;
-constexpr float kInvSqrt = 0.08838834764831845f;  // 1/sqrt(128), exact steps
+constexpr float kSqrt = 11.313708498984761f;  // sqrt(128)
 // Readout: host does bf(dot/sqrt(128)) * gate * sig(gate). bf is the BF16
-// round-to-nearest-even via (u+32767+(u>>16&1))>>16 <<16.
 __device__ __forceinline__ float bf16(float x) {
   const unsigned u = __float_as_uint(x);
   return __uint_as_float(((u + 32767u + ((u >> 16) & 1u)) >> 16) << 16);
@@ -72,21 +71,37 @@ __global__ void gdp_recurrence(
   for (int i = 0; i < kWidth; i++)
     o += query[i] * mem[i];
   const int i_out = h * kRowsPerHead + r;
-  out[i_out] = bf16(o * kInvSqrt) * gate[i_out] * siggate[i_out];
+  out[i_out] = bf16(o / kSqrt) * gate[i_out] * siggate[i_out];
 }
 }  // namespace
 
 // Host-side wrapper compiled into the HIP library (this whole file is built
-// with -x hip, so the test only sees this declaration via gdp_core.hpp).
+// with -x hip, so the engine only sees the declaration via gdp_core.hpp).
+//
+// Per-call state round trip: upload the host matrix, run the kernel,
+// download the updated matrix. The host `Private` stays the single
+// authority — Gufo cache capture, the runner's rollback snapshot and tests
+// that copy state directly all observe the same bytes, so no epoch or
+// mirror-invalidation protocol is needed. The round trip costs ~0.12 ms per
+// layer against the 0.46 ms host recurrence it replaces; device-resident
+// mirrors can land later behind this same seam.
+constexpr size_t kMatrixFloats = size_t(kHeads) * kRowsPerHead * kWidth;
 struct GdpCoreDeviceImpl {
   void* scratch = nullptr;
+  void* matrix_dev = nullptr;
   ~GdpCoreDeviceImpl() {
     if (scratch)
       (void)hipFree(scratch);
+    if (matrix_dev)
+      (void)hipFree(matrix_dev);
   }
   Vec run(const Vec& q, const Vec& k, const Vec& v, const Vec& gate,
           const Vec& retain, const Vec& sigbeta, const Vec& siggate,
-          void* matrix_dev) {
+          float* host_matrix) {
+    if (!matrix_dev)
+      check(hipMalloc(&matrix_dev, kMatrixFloats * sizeof(float)));
+    check(hipMemcpy(matrix_dev, host_matrix, kMatrixFloats * sizeof(float),
+                    hipMemcpyHostToDevice));
     const size_t floats = q.size() + k.size() + v.size() + gate.size() +
                           retain.size() + sigbeta.size() + siggate.size() +
                           1536;
@@ -117,6 +132,9 @@ struct GdpCoreDeviceImpl {
     check(hipGetLastError());
     Vec result(1536);
     check(hipMemcpy(result.data(), out, 1536 * 4, hipMemcpyDeviceToHost));
+    // Write the updated state back: the host stays the single authority.
+    check(hipMemcpy(host_matrix, matrix_dev, kMatrixFloats * sizeof(float),
+                    hipMemcpyDeviceToHost));
     return result;
   }
 };
@@ -126,7 +144,7 @@ GdpCoreDevice::~GdpCoreDevice() {
 }
 Vec GdpCoreDevice::run(const Vec& q, const Vec& k, const Vec& v,
                        const Vec& gate, const Vec& retain, const Vec& sigbeta,
-                       const Vec& siggate, void* matrix_dev) {
-  return impl->run(q, k, v, gate, retain, sigbeta, siggate, matrix_dev);
+                       const Vec& siggate, float* host_matrix) {
+  return impl->run(q, k, v, gate, retain, sigbeta, siggate, host_matrix);
 }
 }  // namespace nano

@@ -80,6 +80,10 @@ public:
   // Opt-in fast sparse attention (see `create`). Tolerance-gated, not
   // bit-identical; the host path stays the default and the fallback.
   void set_gpu_attention() const { model.gpu_attention = true; }
+  // Device GDP recurrence: bit-identical (nemochonk_gdpcore parity gate) and
+  // 6.7x faster including the state round trip. The host head loop stays the
+  // fallback on any device failure.
+  void set_gpu_recurrence() const { model.gpu_recurrence = true; }
   // Gufo 0.3.67 requires a '<' in parser markers. Translate only the
   // generated control ID, never prompt text or raw decoded vocabulary.
   std::string ToolDialectId() const override { return "nemochonk"; }

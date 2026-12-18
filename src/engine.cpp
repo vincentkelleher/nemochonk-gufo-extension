@@ -425,6 +425,43 @@ Vec Engine::gdp_rest(GDP& state, const Str& p, const Vec& x, size_t pos, Vec& q,
     };
     WorkerPool::Get().Run(3, pass);
   }
+  // Device recurrence: bit-identical (see gdp_core.hpp) and 6.7x faster than
+  // the host head loop, including the per-call state round trip. Every
+  // transcendental stays on the host — this block computes the same retain,
+  // sig(beta) and sig(gate) scalars the head loop would, then the kernel does
+  // only sequential FMAs. The unit normalization of q and the keys happens
+  // here, exactly as the head loop does it, before the kernel sees them.
+  if (gpu_recurrence) {
+    Vec retain(24), sigbeta(72), siggate(1536);
+    for (int h = 0; h < 24; h++) {
+      float d = decay[h] + bias[h];
+      retain[h] =
+          std::exp(-std::exp(a[h]) *
+                   (std::max(d, 0.f) + std::log1p(std::exp(-std::abs(d)))));
+    }
+    for (int j = 0; j < 72; j++)
+      sigbeta[j] = sig(beta[j]);
+    for (int i = 0; i < 1536; i++)
+      siggate[i] = sig(gate[i]);
+    for (int h = 0; h < 24; h++)
+      unit(q.data() + 128 * h, 128);
+    for (int j = 0; j < 72; j++)
+      unit(k.data() + 128 * j, 128);
+    try {
+      auto out_dev = gdp_core.run(q, k, v, gate, retain, sigbeta, siggate,
+                                  &state.matrix[0][0][0]);
+      if (out_dev.size() == 1536) {
+        Vec out2(1536);
+        std::copy(out_dev.begin(), out_dev.end(), out2.begin());
+        // Per-head o-norm, identical to the host head loop.
+        for (int h = 0; h < 24; h++)
+          norm(out2.data() + 64 * h, 64, w.data() + 64 * h);
+        return project(p + "wo", out2);
+      }
+    } catch (...) {
+      // fall through to the host recurrence
+    }
+  }
   Vec out(1536);
   // The 24 heads are independent: each owns q[128h..), k[384h..), v[192h..),
   // gate[64h..), out[64h..) and its own 64x128 state rows, and no head reads

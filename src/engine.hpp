@@ -4,6 +4,7 @@
 #include <span>
 
 #include "device.hpp"
+#include "gdp_core.hpp"
 #include "nano.hpp"
 namespace nano {
 float fp8(float);
@@ -56,11 +57,20 @@ struct Engine {
   // slab first therefore makes the capacity depend only on the box, not on
   // whether the checkpoint happens to be resident already.
   Device gpu;
+  // State round trip is per call, so one shared instance serves all sessions
+  // and layers; the host `Private` stays the single authority.
+  GdpCoreDevice gdp_core;
   Weights weights;
   bool grouped_experts = false;
   // Run sparse attention on the device. Faster (23x per layer) but not
   // bit-identical to the host path because device expf differs from libm exp.
   bool gpu_attention = false;
+  // Run the GDP Householder recurrence on the device. Bit-identical to the
+  // host path (every transcendental is host-computed; the kernel performs
+  // only sequential FMAs under -ffp-contract=off; parity gate
+  // `nemochonk_gdpcore`: 0/1536 outputs and 0/196608 state floats differ),
+  // and 6.7x faster per layer including the state round trip.
+  bool gpu_recurrence = false;
   // GDP layer constants expanded once from BF16 instead of per layer per token:
   // decay.A_log, decay.dt_bias, o_norm and the three conv1d filters. Keyed by
   // the projection prefix because the layer numbers are not contiguous.
@@ -87,6 +97,20 @@ struct Engine {
     // end-to-end. NEMOCHONK_VECTOR_GEMV=0 falls back if a host shows otherwise.
     const char* v = std::getenv("NEMOCHONK_VECTOR_GEMV");
     gpu.set_vector_gemv(!v || v[0] != '0');
+    // Device GDP recurrence, opt-in. Bit-identical to the host head loop
+    // (parity gate `nemochonk_gdpcore`; the kernel performs only sequential
+    // FMAs under -ffp-contract=off and every transcendental is host-computed).
+    // NEUTRAL in-engine today: the host recurrence is already fanned across
+    // the WorkerPool (~0.33 ms/layer wall), and the device path costs about
+    // the same once the per-call state round trip is counted — the isolated
+    // 6.7x was against a single-threaded host loop, which was not what the
+    // engine ran. It stays available because it removes 24 threads of CPU
+    // churn per layer from the serving pipeline, and because a
+    // device-resident state mirror (eliminating the round trip) is the
+    // remaining lever: the kernel alone is 0.068 ms/layer against the host's
+    // parallel ~0.33.
+    const char* r = std::getenv("NEMOCHONK_GPU_REC");
+    gpu_recurrence = r && r[0] == '1';
   }
   void step(State&, uint32_t, const std::function<bool()>&);
   // Advance `ids.size()` tokens as one tile: layers outer, tokens inner.

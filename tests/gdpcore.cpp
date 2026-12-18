@@ -132,30 +132,20 @@ int main() {
     }
   }
 
-  // ---- Device kernel ----
+  // ---- Device kernel (per-call state round trip) ----
   GdpCoreDevice dev;
-  void* matrix_dev = nullptr;
-  if (hipMalloc(&matrix_dev, mat.size() * sizeof(float)) != hipSuccess)
-    return 1;
-  if (hipMemcpy(matrix_dev, mat2.data(), mat.size() * 4,
-                hipMemcpyHostToDevice) != hipSuccess)
-    return 1;
   const Vec out_dev =
-      dev.run(q, k, v, gate, retain, sigbeta, siggate, matrix_dev);
-  // Bit-identity: outputs and the updated matrix.
+      dev.run(q, k, v, gate, retain, sigbeta, siggate, mat2.data());
+  // Bit-identity: outputs and the updated state.
   size_t diff = 0;
   if (out_dev.size() != out.size())
     throw std::runtime_error("output size mismatch");
   for (size_t i = 0; i < out.size(); i++)
     if (std::memcmp(&out[i], &out_dev[i], 4))
       diff++;
-  std::vector<float> mat_back(mat.size());
-  if (hipMemcpy(mat_back.data(), matrix_dev, mat.size() * 4,
-                hipMemcpyDeviceToHost) != hipSuccess)
-    return 1;
   size_t mdiff = 0;
   for (size_t i = 0; i < mat.size(); i++)
-    if (std::memcmp(&mat[i], &mat_back[i], 4))
+    if (std::memcmp(&mat[i], &mat2[i], 4))
       mdiff++;
   std::printf("outputs: %zu of %zu differ   matrix: %zu of %zu differ\n", diff,
               out.size(), mdiff, mat.size());
@@ -192,13 +182,12 @@ int main() {
     }
   });
   const double dev_ms = median_ms(50, [&] {
-    (void)dev.run(q, k, v, gate, retain, sigbeta, siggate, matrix_dev);
+    (void)dev.run(q, k, v, gate, retain, sigbeta, siggate, mat2.data());
   });
   std::printf(
       "host %.4f ms/layer (x32 = %.2f)   device %.4f ms/layer "
       "(x32 = %.2f)   %.1fx\n",
       host_ms, host_ms * 32, dev_ms, dev_ms * 32, host_ms / dev_ms);
-  (void)hipFree(matrix_dev);
   std::printf("sink %.6f\n", double(sink));
   return 0;
 }
