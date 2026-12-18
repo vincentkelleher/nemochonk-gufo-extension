@@ -161,6 +161,44 @@ __global__ void mv2(const void* w, const uint8_t* scale, const float* x,
   if (t == 0 && row < rows)
     y[row] = partial[half * 128];
 }
+
+// Four rows per 512-thread block, same 128-thread-per-row structure. Four
+// activations per load instead of two; see `mv2` for why that is bit-identical.
+template<bool expert>
+__global__ void mv4(const void* w, const uint8_t* scale, const float* x,
+                    float* y, int cols, int rows) {
+  const int quarter = threadIdx.x >> 7;  // 0..3
+  const int t = threadIdx.x & 127;
+  const int row = blockIdx.x * 4 + quarter;
+  float sum = 0;
+  if (row < rows) {
+    if constexpr (expert) {
+      for (int i = t; i < cols / 2; i += 128) {
+        const int k = row * (cols / 2) + i;
+        const unsigned q = static_cast<const uint8_t*>(w)[k];
+        const float s = __uint_as_float(unsigned(scale[k / 16]) << 23);
+        sum += s * (e2m1(q) * x[2 * i] + e2m1(q >> 4) * x[2 * i + 1]);
+      }
+    } else {
+      for (int i = t; i < cols; i += 128) {
+        const float val = __uint_as_float(
+            unsigned(static_cast<const uint16_t*>(w)[row * cols + i]) << 16);
+        sum += val * x[i];
+      }
+    }
+  }
+  __shared__ float partial[512];
+  partial[threadIdx.x] = sum;
+  __syncthreads();
+  for (int stride = 64; stride; stride /= 2) {
+    if (t < stride)
+      partial[threadIdx.x] += partial[threadIdx.x + stride];
+    __syncthreads();
+  }
+  if (t == 0 && row < rows)
+    y[row] = partial[quarter * 128];
+}
+
 // Two rank-indexed GEMVs with the activation kept on the GPU. Pointers are
 // kernel arguments, not a series of per-token metadata uploads.
 constexpr int latent = 768, hidden = 4096, ranks = 10;
@@ -556,7 +594,11 @@ struct Device::Storage {
     counters.h2d_bytes += v.size() * 4;
     counters.launches += 1;
     const int cols = int(v.size());
-    if (rows >= 2) {
+    if (rows >= 4) {
+      mv4<expert><<<unsigned((rows + 3) / 4), 512>>>(
+          w, scale, static_cast<float*>(x.p), static_cast<float*>(y.p), cols,
+          int(rows));
+    } else if (rows >= 2) {
       mv2<expert><<<unsigned((rows + 1) / 2), 256>>>(
           w, scale, static_cast<float*>(x.p), static_cast<float*>(y.p), cols,
           int(rows));
