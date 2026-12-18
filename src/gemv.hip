@@ -491,10 +491,22 @@ struct Device::Storage {
     return out;
   }
   // Returns the device address of an expert's packed matrix, whose E8M0 scale
-  // plane follows at +data_bytes. The first request fixes the slot footprint;
-  // a miss either takes a free slot or evicts the least-recently-used one and
-  // overwrites it in place. Only a request that cannot fit a slot at all (or a
-  // device with no slab) gets a throwaway buffer, which `keep` owns.
+  // plane follows at +data_bytes.
+  //
+  // The slab is a permanent store, not a cache. Every packed matrix in the
+  // checkpoint has the same footprint (4096x768 packed 4-bit plus its scale
+  // plane), and 28,672 of them occupy 47.9 GB of the 50.9 GB the working set
+  // needs, so they are placed once in first-touch order and never move. An
+  // earlier version ran an LRU over 30,464 slots; because the slot count is
+  // close to the matrix count, a token's touch order evicted experts it needed
+  // again a few layers later, and it re-uploaded ~400 MiB per token while the
+  // slab was far from full.
+  //
+  // Placement is ordinal, so a resident matrix costs one hash lookup and no
+  // data movement, and a miss is a first touch that appends. The bounded-slab
+  // fallbacks below stay for small or contended hosts: with fewer slots than
+  // matrices the ordinal store is abandoned for per-call staging rather than
+  // silently aliasing.
   const void* stage_expert(const void* w, const void* scale, size_t data_bytes,
                            std::vector<Buffer>& keep) {
     const size_t need = data_bytes + data_bytes / 16;
@@ -532,17 +544,22 @@ struct Device::Storage {
       lru_touch(it->second);
       return slot_data(it->second);
     }
-    size_t slot = 0;
-    if (resident_slots < slot_count) {
-      slot = resident_slots++;
-      slab_used = resident_slots * slot_bytes;
-    } else {
-      // Recycle the coldest slot's bytes in place: no device allocation.
-      slot = lru_head;
-      experts.erase(slot_key[slot]);
-      lru_unlink(slot);
-      counters.expert_evictions += 1;
+    if (resident_slots >= slot_count) {
+      // Every slot is taken, so this matrix cannot be stored permanently. Say
+      // so honestly and stage per call rather than evicting a matrix a later
+      // layer will need again: a 30,464-slot LRU against 28,672 matrices in
+      // touch order was evicting more than it served.
+      keep.emplace_back(need);
+      upload_weight(keep.back().p, w, data_bytes);
+      upload_weight(static_cast<std::byte*>(keep.back().p) + data_bytes, scale,
+                    data_bytes / 16);
+      counters.h2d_calls += 2;
+      counters.h2d_bytes += need;
+      counters.expert_mallocs += 1;
+      return keep.back().p;
     }
+    const size_t slot = resident_slots++;
+    slab_used = resident_slots * slot_bytes;
     auto* base = slot_data(slot);
     // Data and scale are contiguous in some checkpoints (the scale plane
     // follows the matrix). Verify, and use one copy when it holds.
@@ -671,18 +688,9 @@ Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
   }
   std::vector<Buffer> keep;
   PackedRanks first{}, second{};
-  // All 20 matrices are live until the last kernel finishes, so the pool must
-  // hold 20 slots or the staging must not reuse slab bytes at all. Probe with
-  // one call to establish slot_bytes, then reserve; if it does not fit, stage
-  // each matrix into its own buffer (the correctness-preserving fallback).
-  if (!b.slot_count) {
-    (void)b.stage_expert(weights[0].w1, weights[0].s1, matrix_bytes, keep);
-  }
-  const bool pooled = b.reserve_slots(2 * weights.size());
-  // A caller that cannot reserve enough slots must not use the pool at all:
-  // mark it unusable for this call so `stage_expert` streams into per-call
-  // buffers instead of handing back pointers that will be recycled underneath.
-  b.pool_banned = !pooled;
+  // Slots are permanent and never recycled, so there is nothing to reserve:
+  // every matrix keeps its own address for the life of the process, and all 20
+  // of a layer's matrices stay live until the last kernel finishes.
   for (size_t i = 0; i < weights.size(); ++i) {
     const auto& w = weights[i];
     first.w[i] = static_cast<const uint8_t*>(
