@@ -106,6 +106,8 @@ gufo_extension_target(NAME nemochonk_moeprofile SOURCES tests/moeprofile.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_e2e SOURCES tests/e2e.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+gufo_extension_target(NAME nemochonk_stepcost SOURCES tests/stepcost.cpp
+  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_bwbench SOURCES tests/bwbench.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_phases SOURCES tests/phases.cpp

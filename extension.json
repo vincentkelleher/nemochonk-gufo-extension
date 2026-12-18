@@ -186,6 +186,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_stepcost": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
