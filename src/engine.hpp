@@ -27,7 +27,18 @@ static_assert(sizeof(Row) == 5280);
 struct State {
   std::unique_ptr<Private> p = std::make_unique<Private>();
   std::vector<Row> rows;
+  // Per-layer cache of this session's KV rows in layer-major form. `Row`
+  // interleaves all eight sparse layers, so a layer's keys are not contiguous;
+  // both the indexer scan and the quantized attention kernel need a gathered
+  // table. It belongs to the session, not the engine: two slots on one engine
+  // would otherwise overwrite each other's staging and read stale rows after a
+  // restore.
+  std::array<std::vector<Kv>, 8> indexer_rows;
+  std::array<size_t, 8> indexer_valid{};
   explicit State(size_t cap) : rows(cap) {}
+  // Drop the staged rows so the next step rebuilds them from `rows`. Called
+  // when the session is invalidated or restored from the cache.
+  void reset_staging() { indexer_valid.fill(0); }
 };
 struct Engine {
   Weights weights;
@@ -36,11 +47,6 @@ struct Engine {
   // Run sparse attention on the device. Faster (23x per layer) but not
   // bit-identical to the host path because device expf differs from libm exp.
   bool gpu_attention = false;
-  // Per-layer cache of the gathered index-key rows, so a decode step only
-  // stages the rows added since the last one. `Row` interleaves all eight
-  // layers, so a layer's keys are not contiguous and must be gathered.
-  std::array<std::vector<Kv>, 8> indexer_rows;
-  std::array<size_t, 8> indexer_valid{};
   // GDP layer constants expanded once from BF16 instead of per layer per token:
   // decay.A_log, decay.dt_bias, o_norm and the three conv1d filters. Keyed by
   // the projection prefix because the layer numbers are not contiguous.

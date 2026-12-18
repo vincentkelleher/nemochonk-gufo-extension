@@ -75,6 +75,9 @@ public:
     s.parts.clear();
     s.expected = p[0].valid_rows;
     s.guard.BeforeOverwrite({0}, 0, cap);
+    // Rows are about to be overwritten from the cache, so any staged
+    // layer-major copy belongs to a different history now.
+    s.state.reset_staging();
     s.restoring = true;
   }
   c::Completion CapturePrivate(const c::Slot& v, c::ComponentId i,
@@ -165,6 +168,7 @@ public:
     auto& s = static_cast<Slot&>(v);
     s.guard.BeforeRelease({0}, 0, cap);
     std::memset(s.state.p.get(), 0, sizeof(Private));
+    s.state.reset_staging();
     s.failed = s.restoring = false;
     s.guard.AfterReset();
     return true;

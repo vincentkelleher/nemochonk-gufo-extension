@@ -7,6 +7,11 @@ namespace nano {
 namespace c = gufo::cache;
 struct Slot final : c::Slot {
   State state;
+  // Preallocated rollback copy for `Runner::run`. A decode step must be able to
+  // discard a half-applied token, and the old code allocated and freed a fresh
+  // 28.4 MiB `Private` for every token just to have somewhere to retreat to.
+  // One buffer, reused, keeps the allocator off the per-token path.
+  std::unique_ptr<Private> rollback = std::make_unique<Private>();
   c::MutationGuard& guard;
   bool restoring = false, failed = false;
   size_t expected = 0;

@@ -1,5 +1,10 @@
 // Time one real Engine::step at depth, split only by "before/after", to see
 // what the engine actually charges per token versus the harness component sums.
+//
+// Stage timers are accumulated over every timed step. An earlier version
+// printed the *last* step's stage sum next to the *average* step time, which
+// manufactured a 40-100 ms "unaccounted" residual out of ordinary step-to-step
+// variance. Both sides must now be averages over the same window.
 #include <chrono>
 #include <cstdio>
 #include <vector>
@@ -24,8 +29,10 @@ int main(int argc, char** argv) {
     auto l = e.logits(st);
     e.step(st, best(l, 1).front(), {});
   }
+  e.gpu.reset_counters();
   const int reps = 8;
   double t_step = 0, t_logits = 0;
+  double s_gdp = 0, s_sparse = 0, s_moe = 0, s_read = 0, s_write = 0;
   for (int r = 0; r < reps; r++) {
     auto a = gch::steady_clock::now();
     auto l = e.logits(st);
@@ -34,18 +41,28 @@ int main(int argc, char** argv) {
     auto c = gch::steady_clock::now();
     t_logits += gch::duration<double, std::milli>(b - a).count();
     t_step += gch::duration<double, std::milli>(c - b).count();
+    s_gdp += e.last_gdp_ms;
+    s_sparse += e.last_sparse_ms;
+    s_moe += e.last_moe_ms;
+    s_read += e.last_read_ms;
+    s_write += e.last_write_ms;
   }
+  const double step = t_step / reps, logits = t_logits / reps;
   std::printf(
       "logits %.1f ms   step %.1f ms   total %.1f ms  (= %.0f ms/token)\n",
-      t_logits / reps, t_step / reps, (t_logits + t_step) / reps,
-      (t_logits + t_step) / reps);
-  std::printf("in-step stages, last step:\n");
+      logits, step, logits + step, logits + step);
+  std::printf("in-step stages, mean of %d steps:\n", reps);
   std::printf("  gdp %7.1f  sparse %7.1f  moe %7.1f  read %7.1f  write %7.1f\n",
-              e.last_gdp_ms, e.last_sparse_ms, e.last_moe_ms, e.last_read_ms,
-              e.last_write_ms);
-  const double accounted = e.last_gdp_ms + e.last_sparse_ms + e.last_moe_ms +
-                           e.last_read_ms + e.last_write_ms;
+              s_gdp / reps, s_sparse / reps, s_moe / reps, s_read / reps,
+              s_write / reps);
+  const double accounted = (s_gdp + s_sparse + s_moe + s_read + s_write) / reps;
   std::printf("  sum %7.1f ms  (step %.1f ms, unaccounted %.1f)\n", accounted,
-              t_step / reps, t_step / reps - accounted);
+              step, step - accounted);
+  const auto& k = e.gpu.counters();
+  std::printf(
+      "counters: h2d %zu calls %.1f MiB  d2h %zu calls %.1f MiB  evictions "
+      "%zu\n",
+      k.h2d_calls, double(k.h2d_bytes) / (1 << 20), k.d2h_calls,
+      double(k.d2h_bytes) / (1 << 20), k.expert_evictions);
   return 0;
 }

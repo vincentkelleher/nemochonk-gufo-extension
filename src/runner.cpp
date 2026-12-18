@@ -142,12 +142,15 @@ public:
     if (!slot.IsValid() || pos > cap || tokens.size() > cap - pos)
       throw std::invalid_argument("invalid NemoChonk pass");
     slot.guard.BeforeOverwrite({0}, pos, pos + tokens.size());
-    auto prev = std::make_unique<Private>(*state.p);
+    // Snapshot into the slot's reusable buffer rather than allocating one per
+    // call; `step` can throw on cancellation or a bad token and the token must
+    // then leave no trace.
+    *slot.rollback = *state.p;
     try {
       for (auto id : tokens)
         model.step(state, id, s.cancel);
     } catch (...) {
-      state.p.swap(prev);
+      state.p.swap(slot.rollback);
       throw;
     }
   }

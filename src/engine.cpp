@@ -249,6 +249,20 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
   auto ik = project(prefix + "wk", x);
   ln(ik, "k_norm");
   put(row, 4, ik.data());
+  // Stage this layer's rows in layer-major order for the device kernels. This
+  // runs for every position, not only past the indexer threshold: quantized
+  // attention needs the table below 2048 too. Only the rows added since the
+  // last token are copied, so it amortises to nothing in steady state.
+  auto& stage = st.indexer_rows[layer];
+  auto& valid = st.indexer_valid[layer];
+  if (stage.size() < st.rows.size())
+    stage.resize(st.rows.size());
+  if (valid > pos + 1)
+    valid = 0;  // the session was rewound; rebuild from scratch
+  for (size_t i = valid; i <= pos && i < st.rows.size(); i++)
+    stage[i] = st.rows[i].layers[layer];
+  if (valid < pos + 1)
+    valid = pos + 1;
   Ids ids(pos + 1);
   std::iota(ids.begin(), ids.end(), 0);
   if (pos >= 2048) {
@@ -259,19 +273,6 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
     // Indexer scan: every historical row, scored on the device. Measured
     // 6.669 -> 0.192 ms at 8192 rows (34.7x) and bit-identical to the host scan
     // once the device build sets -ffp-contract=off (tests/indexer.cpp).
-    //
-    // `Row` interleaves all eight layers, so a layer's keys are not contiguous
-    // and the device needs a gathered table. Two scratch buffers alternate: the
-    // rows for [0, pos) do not change between tokens, so a token only stages
-    // the rows added since the last call. The table is copied into a stable
-    // buffer and only the tail is refilled.
-    auto& stage = indexer_rows[layer];
-    if (stage.size() < st.rows.size())
-      stage.resize(st.rows.size());
-    for (size_t i = indexer_valid[layer]; i <= pos && i < st.rows.size(); i++)
-      stage[i] = st.rows[i].layers[layer];
-    if (indexer_valid[layer] < pos + 1)
-      indexer_valid[layer] = pos + 1;
     auto device = gpu.indexer_scores(iq, wt, stage.data(), pos + 1);
     if (device.size() == pos + 1) {
       ids = best(device, 2048);
@@ -296,6 +297,31 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
       ids = best(scores, 2048);
     }
   }
+  // On the device: one launch for all 16 heads instead of three host passes per
+  // head. Measured 4.689 -> 0.204 ms per layer (23x). The kernel is NOT
+  // bit-identical to the host path -- device expf differs from libm exp by up
+  // to 1.4e-3 relative -- so this is opt-in and the host path stays the
+  // default and the fallback if the device cannot run it.
+  //
+  // Quantized path: ship the cache rows themselves, so the host does not build
+  // the 4 MiB float gather at all. Measured 8.355 -> 0.398 ms per layer (21x)
+  // while shipping 1.29 MiB of codes instead of 4.00 MiB of floats, with parity
+  // 1.5e-5 against the host gather (tests/quantattn.cpp).
+  //
+  // The gather used to be built above this branch and then thrown away on the
+  // device path: 8 MiB of float per token across the eight layers, plus 1M
+  // table lookups, for a buffer nothing read. Build it below instead.
+  if (gpu_attention && stage.size() >= pos + 1) {
+    std::vector<int> sel(ids.begin(), ids.end());
+    auto device = gpu.attention_quantized(q, stage.data(), pos + 1, sel.data(),
+                                          sel.size());
+    if (device.size() == 16 * 256) {
+      Vec out(device.size());
+      for (size_t i = 0; i < out.size(); i++)
+        out[i] = bf(device[i]);
+      return project(p + "wo", out);
+    }
+  }
   Vec out(4096), scores(ids.size());
   Vec keys(256 * ids.size()), values(keys.size());
   for (size_t i = 0; i < ids.size(); i++) {
@@ -305,31 +331,12 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
       values[256 * i + j] = get(r, 2 + j / 128, j % 128);
     }
   }
-  // On the device: one launch for all 16 heads instead of three host passes per
-  // head. Measured 4.689 -> 0.204 ms per layer (23x). The kernel is NOT
-  // bit-identical to the host path -- device expf differs from libm exp by up
-  // to 1.4e-3 relative -- so this is opt-in and the host path stays the
-  // default and the fallback if the device cannot run it.
-  // Quantized path: ship the cache rows themselves, so the host does not build
-  // the 4 MiB float gather at all. Measured 8.355 -> 0.398 ms per layer (21x)
-  // while shipping 1.29 MiB of codes instead of 4.00 MiB of floats, with parity
-  // 1.5e-5 against the host gather (tests/quantattn.cpp).
   if (gpu_attention) {
-    // Reuse the per-layer staged table the indexer already maintains. Building
-    // a fresh `std::vector<Kv>` of the whole history here (as an earlier
-    // version did) copies 8192 x 660 B per layer per token and dominated the
-    // token: 3.8 s/token at 2100 depth once both GPU paths were enabled
-    // together.
-    std::vector<int> sel(ids.begin(), ids.end());
-    const auto& table = indexer_rows[layer];
-    if (table.size() >= pos + 1) {
-      auto device = gpu.attention_quantized(q, table.data(), table.size(),
-                                            sel.data(), sel.size());
-      if (device.size() == out.size()) {
-        for (size_t i = 0; i < out.size(); i++)
-          out[i] = bf(device[i]);
-        return project(p + "wo", out);
-      }
+    auto device = gpu.attention(q, keys, values, ids.size());
+    if (device.size() == out.size()) {
+      for (size_t i = 0; i < out.size(); i++)
+        out[i] = bf(device[i]);
+      return project(p + "wo", out);
     }
   }
   for (int h = 0; h < 16; h++) {
