@@ -68,6 +68,11 @@ struct Engine {
   bool profile = false;
   double last_gdp_ms = 0, last_sparse_ms = 0, last_moe_ms = 0;
   double last_read_ms = 0, last_write_ms = 0;
+  // Inside the MoE stage, split so the 44.86 ms can be attributed against the
+  // 16.8 ms the routed GEMV actually costs at this shape (tests/routed). Reset
+  // by `step` at the same point the stage timers are.
+  double moe_proj_ms = 0, moe_route_ms = 0, moe_quant_ms = 0;
+  double moe_experts_ms = 0, moe_tail_ms = 0, moe_shared_ms = 0;
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {
     // Ship the staged-fetch dense GEMV by default: it is bit-identical to the

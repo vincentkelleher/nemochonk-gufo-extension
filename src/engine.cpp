@@ -626,6 +626,28 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
   }
   return project(p + "wo", out);
 }
+// Stage timers for the MoE block, off unless `Engine::profile` is set.
+//
+// The routed GEMV is 16.8 ms/token at the engine's own shape (tests/routed,
+// `28 layers (engine shape)`), but the stage measures 44.86 ms. The missing
+// ~28 ms is the structure around the kernel, and this splits it: routing,
+// the ten block quantizations, the rank-ordered combine, the residual passes,
+// the 768-wide norm and the five dense projections.
+struct MoeTimer {
+  bool on;
+  std::chrono::steady_clock::time_point t;
+  double* slot;
+  explicit MoeTimer(bool o, double* s) : on(o), slot(s) {
+    if (on)
+      t = std::chrono::steady_clock::now();
+  }
+  ~MoeTimer() {
+    if (on)
+      *slot += std::chrono::duration<double, std::milli>(
+                   std::chrono::steady_clock::now() - t)
+                   .count();
+  }
+};
 Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
   // `gate` (512 rows) and `routed_expert_down_proj` (768 rows) both read
   // `shortcut`, so they go through one batched launch: one activation upload,
@@ -634,67 +656,80 @@ Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
   // the batch is only taken when neither is scaled, and the scalar path covers
   // the rest.
   Vec scores, down_raw;
-  const bool scale_gate = weights.tensors.count(p + "gate.qscale_weight") != 0;
-  const bool scale_down =
-      weights.tensors.count(p + "routed_expert_down_proj.qscale_weight") != 0;
-  const auto& gate_w = weights.at(p + "gate.weight");
-  const auto& down_w = weights.at(p + "routed_expert_down_proj.weight");
   bool batched = false;
-  if (!scale_gate && !scale_down && gate_w.cols == shortcut.size() &&
-      down_w.cols == shortcut.size()) {
-    std::vector<GemvJob> jobs{
-        {gate_w.ptr, nullptr, shortcut.data(), gate_w.rows, gate_w.cols, false},
-        {down_w.ptr, nullptr, shortcut.data(), down_w.rows, down_w.cols,
-         false}};
-    try {
-      auto out = gpu.gemv(jobs);
-      if (out.size() == 2 && out[0].size() == gate_w.rows &&
-          out[1].size() == down_w.rows) {
-        scores = std::move(out[0]);
-        down_raw = std::move(out[1]);
-        batched = true;
+  {
+    MoeTimer t(profile, &moe_proj_ms);
+    const bool scale_gate =
+        weights.tensors.count(p + "gate.qscale_weight") != 0;
+    const bool scale_down =
+        weights.tensors.count(p + "routed_expert_down_proj.qscale_weight") != 0;
+    const auto& gate_w = weights.at(p + "gate.weight");
+    const auto& down_w = weights.at(p + "routed_expert_down_proj.weight");
+    if (!scale_gate && !scale_down && gate_w.cols == shortcut.size() &&
+        down_w.cols == shortcut.size()) {
+      std::vector<GemvJob> jobs{{gate_w.ptr, nullptr, shortcut.data(),
+                                 gate_w.rows, gate_w.cols, false},
+                                {down_w.ptr, nullptr, shortcut.data(),
+                                 down_w.rows, down_w.cols, false}};
+      try {
+        auto out = gpu.gemv(jobs);
+        if (out.size() == 2 && out[0].size() == gate_w.rows &&
+            out[1].size() == down_w.rows) {
+          scores = std::move(out[0]);
+          down_raw = std::move(out[1]);
+          batched = true;
+        }
+      } catch (...) {
+        batched = false;
       }
-    } catch (...) {
-      batched = false;
     }
-  }
-  if (!batched) {
-    scores = project(p + "gate", shortcut);
-    down_raw = project(p + "routed_expert_down_proj", shortcut);
+    if (!batched) {
+      scores = project(p + "gate", shortcut);
+      down_raw = project(p + "routed_expert_down_proj", shortcut);
+    }
   }
   // `project` rounds outputs to BF16 except the router gate, whose `sigmoid`
   // consumes the raw float; match both rules on the batched path.
   if (batched)
     for (float& a : down_raw)
       a = bf(a);
-  auto keys = scores;
-  auto biases =
-      reinterpret_cast<const float*>(weights.at(p + "router_biases").ptr);
-  for (int i = 0; i < 512; i++) {
-    scores[i] = sig(scores[i]);
-    keys[i] = scores[i] + biases[i];
-  }
   ExpertPairs pairs{};
-  auto ids = best(keys, pairs.size());
-  if (ids.size() != pairs.size())
-    throw std::runtime_error("incomplete routing selection");
+  Ids ids;
   float total = 0;
-  for (auto id : ids)
-    total += scores[id];
-  auto down = quant(down_raw);
-  for (size_t rank = 0; rank < pairs.size(); ++rank) {
-    auto e = p + "experts." + std::to_string(ids[rank]) + ".";
-    auto bind = [&](const Str& name, size_t rows, size_t cols) {
-      const auto& t = weights.at(e + name + ".weight");
-      const auto& s = weights.at(e + name + ".weight_scale");
-      if (t.rows != rows || t.cols != cols / 2 || t.bytes != rows * cols / 2 ||
-          s.rows != rows || s.cols != cols / 32 || s.bytes != rows * cols / 32)
-        throw std::runtime_error("expert dimensions");
-      return std::pair{t.ptr, s.ptr};
-    };
-    auto [w1, s1] = bind("w1", 4096, 768);
-    auto [w2, s2] = bind("w2", 768, 4096);
-    pairs[rank] = {w1, s1, w2, s2};
+  {
+    MoeTimer t(profile, &moe_route_ms);
+    auto keys = scores;
+    auto biases =
+        reinterpret_cast<const float*>(weights.at(p + "router_biases").ptr);
+    for (int i = 0; i < 512; i++) {
+      scores[i] = sig(scores[i]);
+      keys[i] = scores[i] + biases[i];
+    }
+    ids = best(keys, pairs.size());
+    if (ids.size() != pairs.size())
+      throw std::runtime_error("incomplete routing selection");
+    for (auto id : ids)
+      total += scores[id];
+  }
+  Vec down;
+  {
+    MoeTimer t(profile, &moe_quant_ms);
+    down = quant(down_raw);
+    for (size_t rank = 0; rank < pairs.size(); ++rank) {
+      auto e = p + "experts." + std::to_string(ids[rank]) + ".";
+      auto bind = [&](const Str& name, size_t rows, size_t cols) {
+        const auto& t = weights.at(e + name + ".weight");
+        const auto& s = weights.at(e + name + ".weight_scale");
+        if (t.rows != rows || t.cols != cols / 2 ||
+            t.bytes != rows * cols / 2 || s.rows != rows ||
+            s.cols != cols / 32 || s.bytes != rows * cols / 32)
+          throw std::runtime_error("expert dimensions");
+        return std::pair{t.ptr, s.ptr};
+      };
+      auto [w1, s1] = bind("w1", 4096, 768);
+      auto [w2, s2] = bind("w2", 768, 4096);
+      pairs[rank] = {w1, s1, w2, s2};
+    }
   }
   Vec mix(768);
   auto combine = [&](size_t rank, const float* y) {
@@ -702,29 +737,38 @@ Vec Engine::moe(const Str& p, const Vec& x, const Vec& shortcut) {
     for (int i = 0; i < 768; i++)
       mix[i] += factor * y[i];
   };
-  if (grouped_experts) {
-    const auto out = gpu.routed(pairs, down);
-    for (size_t rank = 0; rank < pairs.size(); ++rank)
-      combine(rank, out.data() + rank * 768);
-  } else {
-    for (size_t rank = 0; rank < pairs.size(); ++rank) {
-      const auto& w = pairs[rank];
-      auto f = gpu.expert(w.w1, w.s1, 4096, down);
-      for (auto& a : f)
-        a = bf(a);
-      activate(f, true);
-      auto y = gpu.expert(w.w2, w.s2, 768, quant(f));
-      combine(rank, y.data());
+  {
+    MoeTimer t(profile, &moe_experts_ms);
+    if (grouped_experts) {
+      const auto out = gpu.routed(pairs, down);
+      for (size_t rank = 0; rank < pairs.size(); ++rank)
+        combine(rank, out.data() + rank * 768);
+    } else {
+      for (size_t rank = 0; rank < pairs.size(); ++rank) {
+        const auto& w = pairs[rank];
+        auto f = gpu.expert(w.w1, w.s1, 4096, down);
+        for (auto& a : f)
+          a = bf(a);
+        activate(f, true);
+        auto y = gpu.expert(w.w2, w.s2, 768, quant(f));
+        combine(rank, y.data());
+      }
     }
+    for (auto& a : mix)
+      a = bf(a);
   }
-  for (auto& a : mix)
-    a = bf(a);
-  auto w = load(weights.at(p + "routed_expert_norm.weight"), 768);
-  norm(mix.data(), 768, w.data());
-  auto routed = project(p + "routed_expert_up_proj", mix);
-  auto shared = project(p + "shared_experts.w1", x);
-  activate(shared);
-  shared = project(p + "shared_experts.w2", shared);
+  auto routed = [&] {
+    MoeTimer t(profile, &moe_tail_ms);
+    auto w = load(weights.at(p + "routed_expert_norm.weight"), 768);
+    norm(mix.data(), 768, w.data());
+    return project(p + "routed_expert_up_proj", mix);
+  }();
+  auto shared = [&] {
+    MoeTimer t(profile, &moe_shared_ms);
+    auto s = project(p + "shared_experts.w1", x);
+    activate(s);
+    return project(p + "shared_experts.w2", s);
+  }();
   for (size_t i = 0; i < dim; i++)
     shared[i] = bf(shared[i] + routed[i]);
   return shared;
@@ -760,6 +804,8 @@ void Engine::step(State& st, uint32_t id, const std::function<bool()>& cancel) {
   size_t pos = st.p->position;
   if (pos >= st.rows.size() || id >= vocab)
     throw std::invalid_argument("invalid token/context");
+  moe_proj_ms = moe_route_ms = moe_quant_ms = 0;
+  moe_experts_ms = moe_tail_ms = moe_shared_ms = 0;
   auto embed = load(weights.at("tok_embeddings.weight"), dim, id * dim);
   std::array<Vec, 3> residual{embed, embed, embed};
   auto read = [&](const Str& r, const Str& n) {

@@ -30,7 +30,15 @@ int main(int argc, char** argv) {
   }
 
   Engine e(argv[1]);
-  e.preload_experts();
+  // Under host contention the slab cannot hold all 28,672 matrices and
+  // `preload_experts` throws. That is the documented contended-floor case, not
+  // a failure: fall back to the bounded pool and say so, rather than refusing
+  // to measure. ROOT-CAUSE records why the two cases differ so much.
+  try {
+    e.preload_experts();
+  } catch (const std::exception& ex) {
+    std::printf("preload skipped: %s\n", ex.what());
+  }
   e.grouped_experts = true;
   e.profile = true;
   e.gpu_attention = true;
@@ -89,6 +97,16 @@ int main(int argc, char** argv) {
   stat(gdp, "gdp");
   stat(moe, "moe");
   stat(sparse, "sparse");
+  // The MoE stage is 44.86 ms while the routed GEMV costs 16.8 ms at this exact
+  // shape (tests/routed, `28 layers (engine shape)`), so the difference is
+  // structure. This is where that gets attributed instead of assumed.
+  std::printf(
+      "  moe split: proj %5.2f  route %5.2f  quant %5.2f  experts %5.2f"
+      "  tail %5.2f  shared %5.2f  (sum %5.2f)\n",
+      e.moe_proj_ms, e.moe_route_ms, e.moe_quant_ms, e.moe_experts_ms,
+      e.moe_tail_ms, e.moe_shared_ms,
+      e.moe_proj_ms + e.moe_route_ms + e.moe_quant_ms + e.moe_experts_ms +
+          e.moe_tail_ms + e.moe_shared_ms);
   std::printf("  launches/token %.1f   h2d %.1f MiB/token   evictions %zu\n",
               launches, double(k.h2d_bytes) / (1 << 20) / (samples * steps),
               k.expert_evictions);
