@@ -142,6 +142,7 @@ __global__ void mvBatch(const void* const* ws, const uint8_t* const* scales,
 }
 }  // namespace
 struct Device::Storage {
+  DeviceCounters counters;
   static constexpr size_t input_floats = 12288, output_floats = 262144;
   static_assert(latent * ranks <= input_floats &&
                 hidden * ranks <= output_floats);
@@ -149,13 +150,83 @@ struct Device::Storage {
       scales{12288 * 96 * sizeof(float)};
   std::unordered_map<const void*, Buffer> dense;
   size_t bytes = 0;
-  // Expert weights copied once into a slab and reused; data precedes scales.
-  struct Slot {
-    size_t off;
-  };
+  // Packed expert weights live in a slab of fixed-size slots. A slot holds the
+  // matrix and its E8M0 scale plane back to back; misses evict the
+  // least-recently-used slot and reuse its bytes, so a full slab costs no
+  // hipMalloc/hipFree. Keys are the checkpoint pointers, which are stable for
+  // the device lifetime.
   Buffer slab, routed_lut;
-  size_t slab_capacity = 0, slab_used = 0;
-  std::unordered_map<const void*, Slot> experts;
+  size_t slab_capacity = 0;  // bytes the pool can ever hold
+  size_t slot_bytes = 0;  // footprint of one slot, fixed by the first request
+  size_t slot_count = 0;
+  size_t resident_slots = 0;
+  size_t slab_used = 0;  // resident_slots * slot_bytes
+  // Intrusive least-recently-used list over slot indices: -1 ends the list.
+  // O(1) touch and eviction even with tens of thousands of slots.
+  static constexpr size_t nil = size_t(-1);
+  size_t lru_head = nil, lru_tail = nil;
+  // Set for the duration of a call whose live-set cannot fit the pool; forces
+  // per-call staging so no returned pointer can be recycled mid-call.
+  bool pool_banned = false;
+  std::vector<const void*> slot_key;  // slot -> key, nullptr when unused
+  std::vector<size_t> lru_prev, lru_next;
+  std::vector<char> lru_linked;
+  std::unordered_map<const void*, size_t> experts;
+
+  static constexpr size_t align_slot = 256;
+  static size_t round_slot(size_t n) {
+    return (n + align_slot - 1) / align_slot * align_slot;
+  }
+  void lru_unlink(size_t s) {
+    if (!lru_linked[s])
+      return;
+    const size_t p = lru_prev[s], n = lru_next[s];
+    if (p == nil)
+      lru_head = n;
+    else
+      lru_next[p] = n;
+    if (n == nil)
+      lru_tail = p;
+    else
+      lru_prev[n] = p;
+    lru_prev[s] = lru_next[s] = nil;
+    lru_linked[s] = 0;
+  }
+  void lru_append(size_t s) {
+    lru_prev[s] = lru_tail;
+    lru_next[s] = nil;
+    if (lru_tail == nil)
+      lru_head = s;
+    else
+      lru_next[lru_tail] = s;
+    lru_tail = s;
+    lru_linked[s] = 1;
+  }
+  void lru_touch(size_t s) {
+    if (lru_linked[s] && lru_tail == s)
+      return;
+    lru_unlink(s);
+    lru_append(s);
+  }
+  std::byte* slot_data(size_t i) const {
+    return static_cast<std::byte*>(slab.p) + i * slot_bytes;
+  }
+  // Reserve `n` distinct slots before staging anything that must stay live
+  // simultaneously. An LRU pool is correct for one-at-a-time use but wrong for
+  // a caller holding many pointers at once: without this, each staging evicts
+  // the previous slot and every pointer ends up aliasing the newest matrix.
+  // Returns false when the pool cannot hold that many, so the caller can fall
+  // back instead of silently aliasing.
+  bool reserve_slots(size_t n) {
+    if (!slab.p || !slot_count || n > slot_count)
+      return false;
+    while (resident_slots < n) {
+      const size_t slot = resident_slots++;
+      slab_used = resident_slots * slot_bytes;
+      (void)slot;
+    }
+    return true;
+  }
   // Pooled batch scratch: grown once, then reused, so a phase costs no
   // allocation. Sizes are in elements.
   Buffer p_in, p_out, p_w, p_s, p_x, p_y, p_cols, p_offs, p_exp;
@@ -181,28 +252,78 @@ struct Device::Storage {
     check(hipMemcpy(out.data(), y.p, rows * 4, hipMemcpyDeviceToHost));
     return out;
   }
-  // Copies an expert matrix into the slab the first time it is used, or into
-  // throwaway buffers when the slab is full. Returns its device data address.
+  // Returns the device address of an expert's packed matrix, whose E8M0 scale
+  // plane follows at +data_bytes. The first request fixes the slot footprint;
+  // a miss either takes a free slot or evicts the least-recently-used one and
+  // overwrites it in place. Only a request that cannot fit a slot at all (or a
+  // device with no slab) gets a throwaway buffer, which `keep` owns.
   const void* stage_expert(const void* w, const void* scale, size_t data_bytes,
                            std::vector<Buffer>& keep) {
-    auto it = experts.find(w);
-    if (it == experts.end() && slab.p &&
-        slab_used + data_bytes + data_bytes / 16 <= slab_capacity) {
-      const size_t need = data_bytes + data_bytes / 16;
-      auto* base = static_cast<std::byte*>(slab.p) + slab_used;
+    const size_t need = data_bytes + data_bytes / 16;
+    if (!slab.p || need > slab_capacity || pool_banned) {
+      // No slab, or this expert alone exceeds it: copy per call and say so.
+      keep.emplace_back(need);
+      keep.back().upload(w, data_bytes);
+      check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes,
+                      scale, data_bytes / 16, hipMemcpyHostToDevice));
+      counters.h2d_calls += 2;
+      counters.h2d_bytes += need;
+      counters.expert_mallocs += 1;
+      return keep.back().p;
+    }
+    if (!slot_bytes) {
+      slot_bytes = round_slot(need);
+      slot_count = std::max<size_t>(slab_capacity / slot_bytes, 1);
+      slot_key.assign(slot_count, nullptr);
+      lru_prev.assign(slot_count, nil);
+      lru_next.assign(slot_count, nil);
+      lru_linked.assign(slot_count, 0);
+    }
+    if (need > slot_bytes) {
+      // A wider matrix than the pool was sized for: stream it, do not resize.
+      keep.emplace_back(need);
+      keep.back().upload(w, data_bytes);
+      check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes,
+                      scale, data_bytes / 16, hipMemcpyHostToDevice));
+      counters.h2d_calls += 2;
+      counters.h2d_bytes += need;
+      counters.expert_mallocs += 1;
+      return keep.back().p;
+    }
+    if (auto it = experts.find(w); it != experts.end()) {
+      lru_touch(it->second);
+      return slot_data(it->second);
+    }
+    size_t slot = 0;
+    if (resident_slots < slot_count) {
+      slot = resident_slots++;
+      slab_used = resident_slots * slot_bytes;
+    } else {
+      // Recycle the coldest slot's bytes in place: no device allocation.
+      slot = lru_head;
+      experts.erase(slot_key[slot]);
+      lru_unlink(slot);
+      counters.expert_evictions += 1;
+    }
+    auto* base = slot_data(slot);
+    // Data and scale are contiguous in some checkpoints (the scale plane
+    // follows the matrix). Verify, and use one copy when it holds.
+    const bool contiguous = static_cast<const std::byte*>(scale) ==
+                            static_cast<const std::byte*>(w) + data_bytes;
+    if (contiguous) {
+      check(hipMemcpy(base, w, need, hipMemcpyHostToDevice));
+      counters.h2d_calls += 1;
+    } else {
       check(hipMemcpy(base, w, data_bytes, hipMemcpyHostToDevice));
       check(hipMemcpy(base + data_bytes, scale, need - data_bytes,
                       hipMemcpyHostToDevice));
-      it = experts.emplace(w, Slot{slab_used}).first;
-      slab_used += need;
+      counters.h2d_calls += 2;
     }
-    if (it != experts.end())
-      return static_cast<std::byte*>(slab.p) + it->second.off;
-    keep.emplace_back(data_bytes + data_bytes / 16);
-    keep.back().upload(w, data_bytes);
-    check(hipMemcpy(static_cast<std::byte*>(keep.back().p) + data_bytes, scale,
-                    data_bytes / 16, hipMemcpyHostToDevice));
-    return keep.back().p;
+    counters.h2d_bytes += need;
+    slot_key[slot] = w;
+    lru_touch(slot);
+    experts.emplace(w, slot);
+    return base;
   }
 };
 Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
@@ -221,6 +342,18 @@ Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
   }
   std::vector<Buffer> keep;
   PackedRanks first{}, second{};
+  // All 20 matrices are live until the last kernel finishes, so the pool must
+  // hold 20 slots or the staging must not reuse slab bytes at all. Probe with
+  // one call to establish slot_bytes, then reserve; if it does not fit, stage
+  // each matrix into its own buffer (the correctness-preserving fallback).
+  if (!b.slot_count) {
+    (void)b.stage_expert(weights[0].w1, weights[0].s1, matrix_bytes, keep);
+  }
+  const bool pooled = b.reserve_slots(2 * weights.size());
+  // A caller that cannot reserve enough slots must not use the pool at all:
+  // mark it unusable for this call so `stage_expert` streams into per-call
+  // buffers instead of handing back pointers that will be recycled underneath.
+  b.pool_banned = !pooled;
   for (size_t i = 0; i < weights.size(); ++i) {
     const auto& w = weights[i];
     first.w[i] = static_cast<const uint8_t*>(
@@ -247,14 +380,25 @@ Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
 }
 Device::Device()
     : Device([] {
-        // Leave the same headroom for lazy dense uploads as the scalar backend.
+        // The slab has to be able to hold the routed working set (44.625 GiB
+        // packed). The previous rule — reserve 14 GiB, clamp to 40 GiB — was
+        // smaller than the payload on both counts, so the pool could never
+        // settle: every token re-uploaded the ~10% that did not fit, and each
+        // such miss was a hipMalloc + copy + hipFree. Reserve only what is
+        // genuinely live (the lazily uploaded dense weights and a floor for the
+        // OS) and let the ceiling clear the working set.
         size_t avail = 0;
         try {
           avail = gufo::ext::HostAvailableBytes();
         } catch (...) {
         }
-        const size_t wanted = avail > (18ULL << 30) ? avail - (14ULL << 30) : 0;
-        return std::min<size_t>(wanted, 40ULL << 30);
+        constexpr size_t dense_reserve = 10ULL << 30;  // dense BF16 + scales
+        constexpr size_t host_floor = 4ULL << 30;
+        // Just above the packed working set, so one model cannot eat the box.
+        constexpr size_t ceiling = 48ULL << 30;
+        if (avail <= dense_reserve + host_floor)
+          return size_t{0};
+        return std::min<size_t>(avail - dense_reserve - host_floor, ceiling);
       }()) {}
 Device::Device(size_t slab_bytes) : buffers(std::make_unique<Storage>()) {
   auto& b = *buffers;
@@ -268,6 +412,15 @@ size_t Device::resident() const {
 }
 size_t Device::expert_cached_bytes() const {
   return buffers->slab_used;
+}
+size_t Device::expert_slab_capacity() const {
+  return buffers->slab_capacity;
+}
+const DeviceCounters& Device::counters() const {
+  return buffers->counters;
+}
+void Device::reset_counters() {
+  buffers->counters = DeviceCounters{};
 }
 Vec Device::dense(const void* w, const float* s, size_t rows, const Vec& x) {
   auto& b = *buffers;

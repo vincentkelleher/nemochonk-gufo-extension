@@ -66,6 +66,14 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_residency_test": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
+  "nemochonk_expertio": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
