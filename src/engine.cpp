@@ -330,13 +330,51 @@ Vec Engine::logits(const State& st) {
   return project("output", Vec(st.p->frontier, st.p->frontier + dim));
 }
 Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
-  // Six of the seven GDP projections read the same `x`. Quantizing once here
-  // replaces six per-layer rebuilds of a 12 KiB block-quantized vector.
-  auto qx = quant(x);
-  auto q = project(p + "wq", x, qx), k = project(p + "wk", x, qx),
-       v = project(p + "wv", x, qx), gate = project(p + "wo_gate", x, qx);
-  auto decay = project(p + "w_decay", x, qx),
-       beta = project(p + "w_beta", x, qx);
+  // Six of the seven GDP projections read the same `x` and none of them carries
+  // a `.qscale_weight`, so they can go through one batched launch: one
+  // activation upload, one kernel, one result download instead of six of each.
+  //
+  // The quantized vector is deliberately NOT used here. `project` passes the
+  // raw input when a projection has no qscale companion, and this checkpoint's
+  // GDP mixer has none - passing the quantized form instead was why an earlier
+  // attempt at this batch diverged on the first trace byte.
+  //
+  // `gemv` keeps every row's reduction order, so the outputs are bit-identical
+  // to six single calls.
+  std::vector<GemvJob> jobs;
+  for (const char* name : {"wq", "wk", "wv", "wo_gate", "w_decay", "w_beta"}) {
+    const auto& t = weights.at(p + name + ".weight");
+    if (t.cols != x.size() || t.bytes != 2 * t.rows * t.cols ||
+        weights.tensors.count(p + name + ".qscale_weight"))
+      return gdp_single(state, p, x, pos);
+    jobs.push_back({t.ptr, nullptr, x.data(), t.rows, t.cols, false});
+  }
+  std::vector<Vec> out;
+  try {
+    out = gpu.gemv(jobs);
+  } catch (...) {
+    return gdp_single(state, p, x, pos);
+  }
+  if (out.size() != jobs.size())
+    return gdp_single(state, p, x, pos);
+  for (size_t i = 0; i < out.size(); i++)
+    if (out[i].size() != jobs[i].rows)
+      return gdp_single(state, p, x, pos);
+  // `project` rounds every non-head, non-gate output to BF16; match it exactly.
+  for (auto& v : out)
+    for (float& a : v)
+      a = bf(a);
+  return gdp_rest(state, p, x, pos, out[0], out[1], out[2], out[3], out[4],
+                  out[5]);
+}
+Vec Engine::gdp_single(GDP& state, const Str& p, const Vec& x, size_t pos) {
+  auto q = project(p + "wq", x), k = project(p + "wk", x),
+       v = project(p + "wv", x), gate = project(p + "wo_gate", x);
+  auto decay = project(p + "w_decay", x), beta = project(p + "w_beta", x);
+  return gdp_rest(state, p, x, pos, q, k, v, gate, decay, beta);
+}
+Vec Engine::gdp_rest(GDP& state, const Str& p, const Vec& x, size_t pos, Vec& q,
+                     Vec& k, Vec& v, Vec& gate, Vec& decay, Vec& beta) {
   // These are constant for the whole model lifetime, but `load` expands them
   // from BF16 into a fresh Vec on every layer of every token: 67584 conv
   // elements plus A_log/dt_bias/o_norm per layer, 8.2 MiB of expansion per

@@ -485,7 +485,13 @@ struct Device::Storage {
   // Pooled batch scratch: grown once, then reused, so a phase costs no
   // allocation. Sizes are in elements.
   Buffer p_in, p_out, p_w, p_s, p_x, p_y, p_cols, p_offs, p_exp;
-  size_t p_in_n = 0, p_out_n = 0, p_ptr_n = 0;
+  // One capacity per buffer. These shared a single `p_ptr_n` counter, so the
+  // first table's allocation satisfied every check and the other four were
+  // never allocated at all - passing null pointer tables to `mvBatch`, which
+  // the device rejects with a sticky `invalid argument` that then poisons the
+  // next launch too.
+  size_t p_in_n = 0, p_out_n = 0;
+  size_t p_w_n = 0, p_s_n = 0, p_x_n = 0, p_y_n = 0, p_exp_n = 0;
   void ensure(Buffer& buf, size_t& have, size_t need, size_t elem) {
     if (have >= need)
       return;
@@ -877,11 +883,11 @@ std::vector<Vec> Device::gemv(const std::vector<GemvJob>& jobs) {
   // decode loop allocates nothing.
   b.ensure(b.p_in, b.p_in_n, total_in, 4);
   b.ensure(b.p_out, b.p_out_n, total_rows, 4);
-  b.ensure(b.p_w, b.p_ptr_n, njobs, sizeof(void*));
-  b.ensure(b.p_s, b.p_ptr_n, njobs, sizeof(void*));
-  b.ensure(b.p_x, b.p_ptr_n, njobs, sizeof(void*));
-  b.ensure(b.p_y, b.p_ptr_n, njobs, sizeof(void*));
-  b.ensure(b.p_exp, b.p_ptr_n, njobs, sizeof(int));
+  b.ensure(b.p_w, b.p_w_n, njobs, sizeof(void*));
+  b.ensure(b.p_s, b.p_s_n, njobs, sizeof(void*));
+  b.ensure(b.p_x, b.p_x_n, njobs, sizeof(void*));
+  b.ensure(b.p_y, b.p_y_n, njobs, sizeof(void*));
+  b.ensure(b.p_exp, b.p_exp_n, njobs, sizeof(int));
 
   std::vector<const void*> hw(njobs), hs(njobs), hx(njobs), hy(njobs);
   std::vector<int> hcols(njobs), hoffs(njobs), hexperts(njobs);

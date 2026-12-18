@@ -81,6 +81,11 @@ struct Engine {
   // instead of six times.
   Vec project(const std::string&, const Vec&, const Vec& quantized);
   Vec gdp(GDP&, const std::string&, const Vec&, size_t);
+  // The mixer, split so its six projections can be issued as one batch while
+  // the rest of the block is shared verbatim with the single-call path.
+  Vec gdp_single(GDP&, const std::string&, const Vec&, size_t);
+  Vec gdp_rest(GDP&, const std::string&, const Vec&, size_t, Vec&, Vec&, Vec&,
+               Vec&, Vec&, Vec&);
   Vec sparse(State&, int, const std::string&, const Vec&);
   Vec moe(const std::string&, const Vec&, const Vec&);
 };
