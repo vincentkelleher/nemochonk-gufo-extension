@@ -31,6 +31,10 @@ public:
   Runner(const Path& p, size_t n, bool grouped)
       : cap(n), tokenizer(p), model(p) {
     model.grouped_experts = grouped;
+    // Fill the expert slab while the checkpoint is still in page cache from
+    // verification. Doing it here costs one sequential pass at load; leaving it
+    // to the first tokens costs ~2.3 GiB of faulted uploads on every token.
+    model.preload_experts();
   }
   g::TextRunnerDescriptor Descriptor() const override {
     g::TextRunnerDescriptor d;

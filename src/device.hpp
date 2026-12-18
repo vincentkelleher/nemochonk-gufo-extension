@@ -75,6 +75,12 @@ struct Device {
   std::vector<Vec> gemv(const std::vector<GemvJob>& jobs);
   size_t resident() const;
   size_t expert_cached_bytes() const;
+  // Store one packed expert matrix in the slab permanently. Used to fill the
+  // working set at load time, while the checkpoint is still in page cache and
+  // the read is sequential, instead of faulting experts back off NVMe on every
+  // token.
+  void preload_expert(const void* packed, const void* scale, size_t rows,
+                      size_t cols);
   // Total slab the device reserved for packed expert weights. The full
   // working set is 44.6 GiB; anything less means experts are re-uploaded.
   // working set is 44.6 GiB; anything less means experts are recycled.

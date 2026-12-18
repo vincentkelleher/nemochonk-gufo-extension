@@ -27,6 +27,10 @@ int main(int argc, char** argv) {
       gufo::ext::DescribeHostMemory(gufo::ext::SampleHostMemory()).c_str());
   std::printf("host available after  Engine: %.3f GiB\n",
               double(gufo::ext::HostAvailableBytes()) / double(1ULL << 30));
+  // Mirror production: `Runner` fills the slab at load.
+  e.preload_experts();
+  std::printf("slab after preload: %.3f GiB cached\n",
+              double(e.gpu.expert_cached_bytes()) / double(1ULL << 30));
   e.grouped_experts = true;
   e.profile = true;
   e.gpu_attention = true;

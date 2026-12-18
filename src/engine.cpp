@@ -147,6 +147,30 @@ Ids best(const Vec& v, size_t n) {
   ids.resize(n);
   return ids;
 }
+// Walk every routed expert once and place it in the slab. The MoE block binds
+// 10 experts per layer from `experts.<id>.w1/w2`; nothing else in the model
+// reaches that namespace, so this is a complete pass. Sizes are validated by
+// the same shape check the forward path uses.
+void Engine::preload_experts() {
+  size_t stored = 0, layers = 0;
+  for (auto block : blocks) {
+    if (block.ffn != 'E')
+      continue;
+    const auto p = "layers." + std::to_string(block.mixer) + ".";
+    for (int id = 0; id < 512; ++id) {
+      const auto e = p + "experts." + std::to_string(id) + ".";
+      for (const auto& name : {"w1", "w2"}) {
+        const auto& t = weights.at(e + name + ".weight");
+        const auto& s = weights.at(e + name + ".weight_scale");
+        gpu.preload_expert(t.ptr, s.ptr, t.rows, t.cols * 2);
+        ++stored;
+      }
+    }
+    ++layers;
+  }
+  if (stored != 2 * 512 * size_t(layers))
+    throw std::runtime_error("incomplete expert preload");
+}
 Vec Engine::project(const Str& name, const Vec& x) {
   auto& t = weights.at(name + ".weight");
   auto s = weights.tensors.find(name + ".qscale_weight");

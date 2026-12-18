@@ -69,6 +69,10 @@ struct Engine {
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);
+  // Fill the expert slab from the whole checkpoint. Call once after
+  // construction: the checkpoint is still hot in page cache from verification,
+  // so this is one sequential pass instead of per-token faulting.
+  void preload_experts();
   Vec logits(const State&);
   Vec project(const std::string&, const Vec&);
   Vec gdp(GDP&, const std::string&, const Vec&, size_t);

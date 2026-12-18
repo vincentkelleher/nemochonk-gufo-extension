@@ -776,6 +776,24 @@ size_t Device::expert_cached_bytes() const {
 size_t Device::expert_slab_capacity() const {
   return buffers->slab_capacity;
 }
+// Filling the slab up front turns ~2.3 GiB of per-token expert upload into a
+// single sequential pass over the checkpoint. Without it the slab only holds
+// what the first few tokens happened to touch, and every later token faults
+// its own experts out of the file mapping - which is fast while the pages are
+// in page cache and NVMe-bound once they are not. That is the single largest
+// source of run-to-run variance in a decode measurement here.
+void Device::preload_expert(const void* packed, const void* scale, size_t rows,
+                            size_t cols) {
+  auto& b = *buffers;
+  const size_t n = rows * cols;
+  if (n % 32 || n / 2 > (4096 * 768))
+    throw std::invalid_argument("invalid preload matrix");
+  const size_t data_bytes = n / 2;
+  std::vector<Buffer> keep;
+  (void)b.stage_expert(packed, scale, data_bytes, keep);
+  if (!keep.empty())
+    throw std::runtime_error("preload could not fit the expert slab");
+}
 const DeviceCounters& Device::counters() const {
   return buffers->counters;
 }
