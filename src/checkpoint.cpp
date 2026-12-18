@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
 #include <fstream>
 #include <future>
 #include <gufo/ext/json.hpp>
@@ -15,13 +16,37 @@ namespace {
 constexpr auto params =
     "71eac6d54e6636845b090254b840e7950992e0be5ff4a0fe0ef5e8fa03b4a297";
 constexpr auto index_name = "consolidated.safetensors.index.json";
-constexpr std::array<size_t, 4> lengths{19998636842ULL, 19978548978ULL,
-                                        19998712196ULL, 3314684526ULL};
-constexpr const char* sha[] = {
-    "f7a6ffbcbe96242076b318ede8d13e9e38564722a32408d8518a8120ba25ba3e",
-    "6b7d762f3d42c0814af95b8072eeb80cf6fdf84bce5a11872cc76d8d7b5f156e",
-    "c223213ae9037270e62d21d140c9df7dea0811c7f7cd5586b2cb1eeb59e3e1c5",
-    "259048d286b6ba23b26c9664336be73976a7d9f296ac975420152c9a26b5bf54"};
+struct Layout {
+  size_t index_bytes;
+  const char* index_sha;
+  std::array<size_t, 4> lengths;
+  std::array<const char*, 4> sha;
+};
+constexpr Layout original{
+    5169469,
+    "9e0350894488e0523c593261ce9a952fb89ef2c8b086ad75cba7943c848bd36c",
+    {19998636842ULL, 19978548978ULL, 19998712196ULL, 3314684526ULL},
+    {"f7a6ffbcbe96242076b318ede8d13e9e38564722a32408d8518a8120ba25ba3e",
+     "6b7d762f3d42c0814af95b8072eeb80cf6fdf84bce5a11872cc76d8d7b5f156e",
+     "c223213ae9037270e62d21d140c9df7dea0811c7f7cd5586b2cb1eeb59e3e1c5",
+     "259048d286b6ba23b26c9664336be73976a7d9f296ac975420152c9a26b5bf54"}};
+// tools/balance.py leaves shards one and three byte-identical.
+constexpr Layout balanced{
+    4804282,
+    "c1733e3efef3dd36fe3e077aab2fa982fdbd7c40830295076627252a836cdd11",
+    {original.lengths[0], 11646590540ULL, original.lengths[2], 11646621500ULL},
+    {original.sha[0],
+     "2b565639abd795209633d0cda3fbadd8ca6c55aa737d542ddc3dcb67ae3f7930",
+     original.sha[2],
+     "71a143d4085572350493b1cd6976c38db3f3760604a6e090d3cf402464c8257d"}};
+const Layout& layout(const Path& root) {
+  const auto n = file_size(root / index_name);
+  if (n == original.index_bytes)
+    return original;
+  if (n == balanced.index_bytes)
+    return balanced;
+  throw std::runtime_error("unknown Nano index size");
+}
 std::string shard(size_t i) {
   return "consolidated-0000" + std::to_string(i + 1) + "-of-00004.safetensors";
 }
@@ -61,6 +86,7 @@ bool probe(std::string_view root) {
     auto cfg = gufo::json::parse(checked(p / "params.json", 3908, params));
     if (cfg.member_str("hybrid_layer_pattern") != pattern)
       return false;
+    const auto& lengths = layout(p).lengths;
     for (size_t i = 0; i < 4; i++)
       if (!is_regular_file(p / shard(i)) ||
           file_size(p / shard(i)) != lengths[i])
@@ -74,9 +100,11 @@ Weights::Weights(const Path& root) {
   if (!probe(root.string()))
     throw std::runtime_error(
         "expected complete Nano preview at revision 9cd610c3");
-  const auto index = gufo::json::parse(checked(
-      root / index_name, 5169469,
-      "9e0350894488e0523c593261ce9a952fb89ef2c8b086ad75cba7943c848bd36c"));
+  const auto& spec = layout(root);
+  const auto& lengths = spec.lengths;
+  const auto& sha = spec.sha;
+  const auto index = gufo::json::parse(
+      checked(root / index_name, spec.index_bytes, spec.index_sha));
   std::unordered_map<std::string, std::string> files;
   for (auto& [key, v] : index.find("weight_map")->members())
     files.emplace(key, v.str());
