@@ -251,16 +251,29 @@ Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
                   hipMemcpyDeviceToHost));
   return out;
 }
+// The packed expert working set is fixed by the checkpoint: 44.625 GiB of
+// E2M1 data plus its E8M0 scale plane (one byte per 16, i.e. one per 32
+// elements). `stage_expert` stores both halves in the slab, so the slab must
+// cover data + data/16 or the last experts never fit and are re-uploaded.
+constexpr size_t kExpertDataBytes = 47915728896ULL;
+constexpr size_t kExpertWorkingSetBytes =
+    kExpertDataBytes + kExpertDataBytes / 16;
 Device::Device()
     : Device([] {
-        // Leave the same headroom for lazy dense uploads as the scalar backend.
         size_t avail = 0;
         try {
           avail = gufo::ext::HostAvailableBytes();
         } catch (...) {
         }
-        const size_t wanted = avail > (18ULL << 30) ? avail - (14ULL << 30) : 0;
-        return std::min<size_t>(wanted, 40ULL << 30);
+        // Host-side state for this model is ~70 MiB (private recurrence plus
+        // KV rows at full context), not the gigabytes a generic reserve would
+        // assume. Leave 1 GiB for it, the dense weight cache and staging, and
+        // never ask for more than the working set actually needs.
+        constexpr size_t reserve = 1ULL << 30;
+        if (avail <= reserve)
+          return size_t{0};
+        const size_t room = avail - reserve;
+        return std::min(room, kExpertWorkingSetBytes);
       }()) {}
 Device::Device(size_t slab_bytes) : buffers(std::make_unique<Storage>()) {
   auto& b = *buffers;

@@ -78,6 +78,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_expertconv": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
