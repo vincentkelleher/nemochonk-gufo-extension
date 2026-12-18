@@ -86,6 +86,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_h2dprobe": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
