@@ -50,9 +50,26 @@ __device__ float e4m3(float x) {
   float unit = __uint_as_float(unsigned(exponent + 124) << 23);
   return copysignf(nearbyintf(a / unit) * unit, x);
 }
-__device__ float e2m1(unsigned code) {
-  const float lut[8] = {0, .5f, 1, 1.5f, 2, 3, 4, 6};
-  return (code & 8 ? -1.f : 1.f) * lut[code & 7];
+// Decode one packed E2M1 nibble.
+//
+// This was a `const float lut[8]` indexed by a runtime value. A dynamically
+// indexed local array goes to local memory, so every one of the 32 nibbles a
+// thread touches paid a local-memory load; the expert GEMV measured ~163 GB/s
+// against the 231 this device reaches on large shapes.
+//
+// The eight codes are 0, .5, 1, 1.5, 2, 3, 4, 6: a 2-bit exponent with bias 1
+// and a 1-bit mantissa, so the value can be built as an exact float bit pattern
+// instead. Every result is exactly representable, so this is bit-identical to
+// the table it replaces, not an approximation.
+__device__ __forceinline__ float e2m1(unsigned code) {
+  const unsigned mag = code & 7u;
+  const unsigned e = mag >> 1;  // 0..3
+  const unsigned m = mag & 1u;
+  // e == 0 is the subnormal range: 0 or 0.5. Otherwise 2^(e-1) * (1 + m/2).
+  const unsigned bits =
+      e ? (((126u + e) << 23) | (m << 22)) : (m ? 0x3F000000u : 0u);
+  const float v = __uint_as_float(bits);
+  return (code & 8u) ? -v : v;
 }
 // Materialize rounded E4M3 operands once for non-expert projections.
 __global__ void scale_weights(uint16_t* w, const float* scale, int n) {
