@@ -117,6 +117,50 @@ __global__ void mv(const void* w, const uint8_t* scale, const float* x,
                    float* y, int cols) {
   rowdot<expert>(w, scale, x, blockIdx.x, cols, y);
 }
+// Two rows per 256-thread block: threads 0..127 own row 2b, threads 128..255
+// own row 2b+1. Each half runs the identical 128-thread accumulation it would
+// have run alone - thread `t` still sums elements t, t+128, ... and the reduce
+// tree is over the same 128 partials - so both rows are bit-identical to `mv`.
+//
+// The point is the activation load: both halves read the same `x` at the same
+// index in the same instruction, so the read is issued once for two rows
+// instead of twice. `wk` (9216x3072) and the 262144-row head were the shapes
+// measurably below the 227 GB/s that `wq` reaches, and both are activation-read
+// heavy.
+template<bool expert>
+__global__ void mv2(const void* w, const uint8_t* scale, const float* x,
+                    float* y, int cols, int rows) {
+  const int half = threadIdx.x >> 7;  // 0 or 1
+  const int t = threadIdx.x & 127;    // position within the row's 128
+  const int row = blockIdx.x * 2 + half;
+  float sum = 0;
+  if (row < rows) {
+    if constexpr (expert) {
+      for (int i = t; i < cols / 2; i += 128) {
+        const int k = row * (cols / 2) + i;
+        const unsigned q = static_cast<const uint8_t*>(w)[k];
+        const float s = __uint_as_float(unsigned(scale[k / 16]) << 23);
+        sum += s * (e2m1(q) * x[2 * i] + e2m1(q >> 4) * x[2 * i + 1]);
+      }
+    } else {
+      for (int i = t; i < cols; i += 128) {
+        const float val = __uint_as_float(
+            unsigned(static_cast<const uint16_t*>(w)[row * cols + i]) << 16);
+        sum += val * x[i];
+      }
+    }
+  }
+  __shared__ float partial[256];
+  partial[threadIdx.x] = sum;
+  __syncthreads();
+  for (int stride = 64; stride; stride /= 2) {
+    if (t < stride)
+      partial[threadIdx.x] += partial[threadIdx.x + stride];
+    __syncthreads();
+  }
+  if (t == 0 && row < rows)
+    y[row] = partial[half * 128];
+}
 // Two rank-indexed GEMVs with the activation kept on the GPU. Pointers are
 // kernel arguments, not a series of per-token metadata uploads.
 constexpr int latent = 768, hidden = 4096, ranks = 10;
@@ -511,9 +555,15 @@ struct Device::Storage {
     counters.h2d_calls += 1;
     counters.h2d_bytes += v.size() * 4;
     counters.launches += 1;
-    mv<expert><<<unsigned(rows), 128>>>(w, scale, static_cast<float*>(x.p),
-                                        static_cast<float*>(y.p),
-                                        int(v.size()));
+    const int cols = int(v.size());
+    if (rows >= 2) {
+      mv2<expert><<<unsigned((rows + 1) / 2), 256>>>(
+          w, scale, static_cast<float*>(x.p), static_cast<float*>(y.p), cols,
+          int(rows));
+    } else {
+      mv<expert><<<unsigned(rows), 128>>>(w, scale, static_cast<float*>(x.p),
+                                          static_cast<float*>(y.p), cols);
+    }
     check(hipGetLastError());
     Vec out(rows);
     check(hipMemcpy(out.data(), y.p, rows * 4, hipMemcpyDeviceToHost));
