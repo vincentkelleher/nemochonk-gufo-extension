@@ -271,8 +271,66 @@ __global__ void mv_tokens(const void* w, const uint8_t* scale, const float* x,
         y[size_t(j) * rows + row] = partial[j * 128];
   }
 }
-// Two rank-indexed GEMVs with the activation kept on the GPU. Pointers are
-// kernel arguments, not a series of per-token metadata uploads.
+// Dense GEMV with vectorised weight fetch and an unchanged reduction.
+//
+// `rowdot<false>` reads one BF16 per instruction, which is why the dense
+// projections sit at ~174 GB/s while the device reaches 227 on wide shapes. The
+// obvious fix - have each thread own a contiguous run of 8 and load 16 bytes -
+// changes which lane owns which element, hence the summation order, and
+// measured 5.3e-2 relative RMS against the reference: divergence, not
+// reassociation.
+//
+// This variant keeps the original arithmetic exactly and only changes where the
+// bytes come from. The block stages `kStageRows` rows of BF16 into shared
+// memory with `uint4` loads (8 elements per instruction), then thread `t` sums
+// elements t, t+128, ... of its row from LDS in that same sequence, and the 128
+// partials are tree-reduced as before. Every product is formed and accumulated
+// in the original order, so the result is bit-identical to `mv4`; the win is
+// that the global fetch is 8x wider.
+constexpr int kStageRows = 4;
+// 3072 BF16 per row; the widest projection in this model has cols = 3072, so
+// kStageRows rows need 24 KiB of LDS against the 64 KiB gfx1151 provides.
+constexpr int kStageMaxCols = 3072;
+
+__global__ void mv_stage(const void* w, const float* x, float* y, int cols,
+                         int rows) {
+  __shared__ uint16_t stage[kStageRows * kStageMaxCols];
+  // `acc` is per (quarter, thread); declared once so the barrier below is not
+  // inside a divergent branch.
+  __shared__ float partial[kStageRows][128];
+  const int quarter = threadIdx.x >> 7;
+  const int t = threadIdx.x & 127;
+  const int first = blockIdx.x * kStageRows;
+  const int mine = first + quarter;
+  // Cooperative staging: all threads help copy every row, 8 BF16 per load.
+  for (int r = 0; r < kStageRows; r++) {
+    const int row = first + r;
+    if (row >= rows)
+      break;
+    const auto* src = reinterpret_cast<const uint4*>(
+        static_cast<const uint16_t*>(w) + size_t(row) * cols);
+    auto* dst = reinterpret_cast<uint4*>(stage + r * kStageMaxCols);
+    const int groups = cols / 8;
+    for (int g = threadIdx.x; g < groups; g += blockDim.x)
+      dst[g] = src[g];
+  }
+  __syncthreads();
+  float sum = 0;
+  if (mine < rows) {
+    const uint16_t* row = stage + quarter * kStageMaxCols;
+    for (int i = t; i < cols; i += 128)
+      sum += __uint_as_float(unsigned(row[i]) << 16) * x[i];
+  }
+  partial[quarter][t] = sum;
+  __syncthreads();
+  for (int stride = 64; stride; stride /= 2) {
+    if (t < stride)
+      partial[quarter][t] += partial[quarter][t + stride];
+    __syncthreads();
+  }
+  if (t == 0 && mine < rows)
+    y[mine] = partial[quarter][0];
+}
 constexpr int latent = 768, hidden = 4096, ranks = 10;
 constexpr size_t matrix_bytes = hidden * latent / 2;
 struct PackedRanks {
@@ -564,6 +622,7 @@ struct Device::Storage {
     }
     return buf;
   }
+  bool vector_gemv = false;
   Buffer slab, routed_lut;
   // Token-group staging for `dense_tokens`.
   Buffer tok_in, tok_out;
@@ -669,7 +728,13 @@ struct Device::Storage {
     counters.h2d_bytes += v.size() * 4;
     counters.launches += 1;
     const int cols = int(v.size());
-    if (rows >= 4) {
+    if (vector_gemv && !expert && cols <= kStageMaxCols && cols % 8 == 0 &&
+        rows >= kStageRows) {
+      // Wide fetch, unchanged reduction: bit-identical by construction.
+      mv_stage<<<unsigned((rows + kStageRows - 1) / kStageRows),
+                 kStageRows * 128>>>(w, static_cast<const float*>(x.p),
+                                     static_cast<float*>(y.p), cols, int(rows));
+    } else if (rows >= 4) {
       mv4<expert><<<unsigned((rows + 3) / 4), 512>>>(
           w, scale, static_cast<float*>(x.p), static_cast<float*>(y.p), cols,
           int(rows));
@@ -967,6 +1032,9 @@ Device::Device(size_t slab_bytes) : buffers(std::make_unique<Storage>()) {
 Device::~Device() = default;
 size_t Device::resident() const {
   return buffers->bytes + buffers->slab_used;
+}
+void Device::set_vector_gemv(bool on) {
+  buffers->vector_gemv = on;
 }
 size_t Device::expert_cached_bytes() const {
   return buffers->slab_used;

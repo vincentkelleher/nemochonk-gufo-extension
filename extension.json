@@ -198,6 +198,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_vecgemv": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_e2e": {
    "role": "test",
    "requires": ["testing", "hip"]

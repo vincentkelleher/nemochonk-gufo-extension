@@ -73,6 +73,9 @@ struct Device {
   // to the corresponding single-token `dense` call.
   std::vector<Vec> dense_tokens(const void* bf, const float* scale, size_t rows,
                                 const std::vector<Vec>& xs);
+  // Opt-in staged-fetch dense GEMV: 128-bit weight loads staged through shared
+  // memory, with the reduction order unchanged so results stay bit-identical.
+  void set_vector_gemv(bool on);
   Vec expert(const void* packed, const void* scale, size_t rows, const Vec& x);
   // All jobs in one launch and one device-to-host copy. Results are returned in
   // job order; each is bit-identical to the corresponding single call because
