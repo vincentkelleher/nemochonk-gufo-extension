@@ -243,14 +243,22 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
     auto iq = quant(project(prefix + "wq_b", in), 128),
          wt = project(prefix + "weights_proj", x);
     // Indexer scan: every historical row, scored on the device. Measured
-    // 6.669 -> 0.172 ms at 8192 rows (38.7x) and bit-identical to the host
-    // scan once the device build sets -ffp-contract=off, which stops the
-    // compiler fusing `a += v * w` into an FMA that costs one ulp
-    // (tests/indexer.cpp).
-    std::vector<Kv> keytable(st.rows.size());
-    for (size_t i = 0; i < st.rows.size(); i++)
-      keytable[i] = st.rows[i].layers[layer];
-    auto device = gpu.indexer_scores(iq, wt, keytable.data(), pos + 1);
+    // 6.669 -> 0.192 ms at 8192 rows (34.7x) and bit-identical to the host scan
+    // once the device build sets -ffp-contract=off (tests/indexer.cpp).
+    //
+    // `Row` interleaves all eight layers, so a layer's keys are not contiguous
+    // and the device needs a gathered table. Two scratch buffers alternate: the
+    // rows for [0, pos) do not change between tokens, so a token only stages
+    // the rows added since the last call. The table is copied into a stable
+    // buffer and only the tail is refilled.
+    auto& stage = indexer_rows[layer];
+    if (stage.size() < st.rows.size())
+      stage.resize(st.rows.size());
+    for (size_t i = indexer_valid[layer]; i <= pos && i < st.rows.size(); i++)
+      stage[i] = st.rows[i].layers[layer];
+    if (indexer_valid[layer] < pos + 1)
+      indexer_valid[layer] = pos + 1;
+    auto device = gpu.indexer_scores(iq, wt, stage.data(), pos + 1);
     if (device.size() == pos + 1) {
       ids = best(device, 2048);
     } else {

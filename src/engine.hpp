@@ -36,6 +36,11 @@ struct Engine {
   // Run sparse attention on the device. Faster (23x per layer) but not
   // bit-identical to the host path because device expf differs from libm exp.
   bool gpu_attention = false;
+  // Per-layer cache of the gathered index-key rows, so a decode step only
+  // stages the rows added since the last one. `Row` interleaves all eight
+  // layers, so a layer's keys are not contiguous and must be gathered.
+  std::array<std::vector<Kv>, 8> indexer_rows;
+  std::array<size_t, 8> indexer_valid{};
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);
