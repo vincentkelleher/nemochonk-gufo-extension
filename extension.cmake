@@ -44,7 +44,7 @@ if(TARGET gufo_nemochonk_hip)
   # the indexer scores diverge by one ulp (7.6e-6 = 2^-17) from the host, so a
   # kernel that ought to be bit-identical is not.
   gufo_extension_hip_sources(gufo_nemochonk_hip SOURCES src/gemv.hip
-    OPTIONS -O3 -ffp-contract=off)
+    src/gdp_core.hip OPTIONS -O3 -ffp-contract=off)
 endif()
 gufo_extension_target(NAME nemochonk_forward_test SOURCES tests/forward.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
@@ -64,6 +64,8 @@ if(TARGET nemochonk_routed_test)
   add_test(NAME nemochonk.routed COMMAND nemochonk_routed_test)
   set_tests_properties(nemochonk.routed PROPERTIES LABELS "gpu;nemochonk")
 endif()
+gufo_extension_target(NAME nemochonk_gdpcore SOURCES tests/gdpcore.cpp
+  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_callsweep SOURCES tests/callsweep.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_cpubench SOURCES tests/cpubench.cpp

@@ -75,6 +75,13 @@
     "hip"
    ]
   },
+  "nemochonk_gdpcore": {
+   "role": "test",
+   "requires": [
+    "testing",
+    "hip"
+   ]
+  },
   "nemochonk_callsweep": {
    "role": "test",
    "requires": [
