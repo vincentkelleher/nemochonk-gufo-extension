@@ -53,6 +53,11 @@ struct Device {
   // fails, so a device problem cannot silently produce wrong attention.
   Vec attention(const Vec& q, const Vec& keys, const Vec& values,
                 size_t n) const;
+  // Attention straight from the quantized cache rows. `rows` points at
+  // `history` rows in the cache's own layout and `ids` selects up to `n` of
+  // them; the kernel needs the whole table because ids index into it.
+  Vec attention_quantized(const Vec& q, const void* rows, size_t history,
+                          const int* ids, size_t n) const;
   ~Device();
   // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
   // copied once into a device slab and reused until the slab is full.

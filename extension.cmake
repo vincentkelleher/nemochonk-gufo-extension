@@ -93,6 +93,8 @@ if(TARGET nemochonk_residency_test)
 endif()
 gufo_extension_target(NAME nemochonk_attnparity SOURCES tests/attnparity.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+gufo_extension_target(NAME nemochonk_quantattn SOURCES tests/quantattn.cpp
+  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_bwbench SOURCES tests/bwbench.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_phases SOURCES tests/phases.cpp

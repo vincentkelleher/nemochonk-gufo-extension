@@ -198,6 +198,84 @@ __global__ void sparseAttention(const float* q, const float* keys,
     acc += weights[i] * values[size_t(i) * 256 + t];
   out[head * 256 + t] = acc / norm;
 }
+// Quantized-row attention: takes the rows as the cache stores them and
+// dequantizes on the device.
+//
+// The host gather builds two 2048 x 256 float buffers per layer per token
+// (4 MiB) by calling the per-element dequantizer, then ships them. Instead this
+// ships the 5x128 codes and 5 scales of each selected row (648 bytes) and
+// expands them here. Traffic per layer drops from 4 MiB of floats to ~1.3 MiB
+// of codes, and the host stops doing 1M table lookups per layer.
+//
+// Layout: `rows` is n * sizeof(Kv) bytes, viewable because Kv is trivially
+// copyable. `values` are parts 2 and 3, keys are parts 0 and 1, the same
+// mapping get() uses.
+struct GpuKv {
+  uint8_t data[5][128];
+  float scale[5];
+};
+static_assert(sizeof(GpuKv) == 128 * 5 + 4 * 5, "Kv layout changed");
+__device__ inline float decode_kv(uint8_t c) {
+  // The cache's own codec, mirroring Engine's value(): a sign bit plus a 4-bit
+  // offset exponent and a 3-bit mantissa. This is NOT E2M1 -- using the E2M1
+  // table here produced garbage (1.2e5 relative error) before it was corrected.
+  const int e = (c >> 3) & 15;
+  return (c & 128 ? -1.f : 1.f) *
+         ldexpf(float((c & 7) + (e ? 8 : 0)), max(1, e) - 10);
+}
+// One block per head, 256 threads, one output column per thread.
+__global__ void sparseAttentionQuantized(const float* q, const GpuKv* rows,
+                                         const int* ids, int n, float* out) {
+  __shared__ float scores[2048];
+  __shared__ float reduce[kAttnThreads];
+  const int head = blockIdx.x;
+  const int t = threadIdx.x;
+  const float* qh = q + head * 256;
+  // Score pass: thread strides over keys; each dot walks the 256 codes of the
+  // shared K head, dequantizing as it goes.
+  for (int i = t; i < n; i += kAttnThreads) {
+    const GpuKv& r = rows[ids[i]];
+    float s = 0;
+    // parts 0 and 1 hold the two 128-wide halves of the key.
+    for (int j = 0; j < 256; j++) {
+      const int part = j / 128, off = j % 128;
+      s += qh[j] * (r.scale[part] * decode_kv(r.data[part][off]));
+    }
+    scores[i] = s / 16.f;
+  }
+  __syncthreads();
+  float m = -INFINITY;
+  for (int i = t; i < n; i += kAttnThreads)
+    m = fmaxf(m, scores[i]);
+  reduce[t] = m;
+  __syncthreads();
+  for (int stride = kAttnThreads / 2; stride > 0; stride /= 2) {
+    if (t < stride)
+      reduce[t] = fmaxf(reduce[t], reduce[t + stride]);
+    __syncthreads();
+  }
+  m = reduce[0];
+  __syncthreads();
+  for (int i = t; i < n; i += kAttnThreads)
+    scores[i] = expf(scores[i] - m);
+  __syncthreads();
+  if (t == 0) {
+    float seq = 0;
+    for (int i = 0; i < n; i++)
+      seq += scores[i];
+    reduce[0] = seq;
+  }
+  __syncthreads();
+  const float norm = reduce[0];
+  // Value pass: this thread owns one output column j and walks keys in order.
+  const int part = 2 + t / 128, off = t % 128;
+  float acc = 0;
+  for (int i = 0; i < n; i++) {
+    const GpuKv& r = rows[ids[i]];
+    acc += scores[i] * (r.scale[part] * decode_kv(r.data[part][off]));
+  }
+  out[head * 256 + t] = acc / norm;
+}
 // Fused batch: blockIdx.x selects a (job, row) pair through a prefix-sum table,
 // so one launch covers every projection of an engine phase. Each job's inputs
 // are already staged in one device buffer.
@@ -432,6 +510,42 @@ Vec Device::attention(const Vec& q, const Vec& keys, const Vec& values,
   sparseAttention<<<16, kAttnThreads>>>(
       static_cast<const float*>(qb.p), static_cast<const float*>(kb.p),
       static_cast<const float*>(vb.p), int(n), static_cast<float*>(ob.p));
+  if (hipGetLastError() != hipSuccess)
+    return {};
+  check(hipMemcpy(out.data(), ob.p, out.size() * sizeof(float),
+                  hipMemcpyDeviceToHost));
+  return out;
+}
+Vec Device::attention_quantized(const Vec& q, const void* rows, size_t history,
+                                const int* ids, size_t n) const {
+  if (n == 0 || n > 2048 || q.size() != 16 * 256 || !rows || !ids ||
+      history == 0 || history > (size_t(1) << 20))
+    throw std::invalid_argument("invalid quantized attention shape");
+  for (size_t i = 0; i < n; i++)
+    if (ids[i] < 0 || size_t(ids[i]) >= history)
+      throw std::invalid_argument("attention id out of range");
+  auto& b = *buffers;
+  Vec out(16 * 256);
+  // alloc_scratch sizes in floats; the row table is bytes, so round up.
+  const size_t row_floats =
+      (history * sizeof(GpuKv) + sizeof(float) - 1) / sizeof(float);
+  auto& rb = Storage::alloc_scratch(b.attn_k, b.attn_k_n, row_floats);
+  auto& qb = Storage::alloc_scratch(b.attn_q, b.attn_q_n, q.size());
+  auto& ob = Storage::alloc_scratch(b.attn_o, b.attn_o_n, out.size());
+  static thread_local Buffer idbuf;
+  static thread_local size_t idbuf_n = 0;
+  if (idbuf_n < n) {
+    idbuf = Buffer(2048 * sizeof(int));
+    idbuf_n = 2048;
+  }
+  if (!rb.p || !qb.p || !ob.p || !idbuf.p)
+    return {};
+  qb.upload(q.data(), q.size() * sizeof(float));
+  check(hipMemcpy(rb.p, rows, history * sizeof(GpuKv), hipMemcpyHostToDevice));
+  check(hipMemcpy(idbuf.p, ids, n * sizeof(int), hipMemcpyHostToDevice));
+  sparseAttentionQuantized<<<16, kAttnThreads>>>(
+      static_cast<const float*>(qb.p), static_cast<const GpuKv*>(rb.p),
+      static_cast<const int*>(idbuf.p), int(n), static_cast<float*>(ob.p));
   if (hipGetLastError() != hipSuccess)
     return {};
   check(hipMemcpy(out.data(), ob.p, out.size() * sizeof(float),
