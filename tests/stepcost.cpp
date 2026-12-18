@@ -7,13 +7,26 @@
 // variance. Both sides must now be averages over the same window.
 #include <chrono>
 #include <cstdio>
+#include <gufo/ext/host_budget.hpp>
 #include <vector>
 
 #include "engine.hpp"
 using namespace nano;
 namespace gch = std::chrono;
 int main(int argc, char** argv) {
+  // Recorded before the engine exists so a small slab can be traced to the
+  // budget the sizer actually saw rather than guessed at afterwards.
+  std::printf(
+      "before Engine: %s\n",
+      gufo::ext::DescribeHostMemory(gufo::ext::SampleHostMemory()).c_str());
+  std::printf("host available before Engine: %.3f GiB\n",
+              double(gufo::ext::HostAvailableBytes()) / double(1ULL << 30));
   Engine e(argv[1]);
+  std::printf(
+      "after  Engine: %s\n",
+      gufo::ext::DescribeHostMemory(gufo::ext::SampleHostMemory()).c_str());
+  std::printf("host available after  Engine: %.3f GiB\n",
+              double(gufo::ext::HostAvailableBytes()) / double(1ULL << 30));
   e.grouped_experts = true;
   e.profile = true;
   e.gpu_attention = true;
@@ -64,5 +77,8 @@ int main(int argc, char** argv) {
       "%zu\n",
       k.h2d_calls, double(k.h2d_bytes) / (1 << 20), k.d2h_calls,
       double(k.d2h_bytes) / (1 << 20), k.expert_evictions);
+  std::printf("slab: capacity %.3f GiB  cached %.3f GiB\n",
+              double(e.gpu.expert_slab_capacity()) / double(1ULL << 30),
+              double(e.gpu.expert_cached_bytes()) / double(1ULL << 30));
   return 0;
 }

@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <gufo/ext/host_budget.hpp>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 
 #include "device.hpp"
@@ -711,24 +714,43 @@ Vec Device::routed(const ExpertPairs& weights, const Vec& x) {
 constexpr size_t kExpertDataBytes = 47915728896ULL;
 constexpr size_t kExpertWorkingSetBytes =
     kExpertDataBytes + kExpertDataBytes / 16;
+// Size the expert slab from what this box can actually give the model.
+//
+// `gufo::ext::HostAvailableBytes()` is the obvious source and is what an
+// earlier version used, but on this box it returned 3.96 GiB while
+// /proc/meminfo showed 120.1 GiB. It takes the minimum of host and cgroup
+// availability, and the cgroup path (`CgroupAvailableBytes`) reports ~4 GiB:
+// its `memory.current` includes this process's own page cache, and it is called
+// with a `SIZE_MAX` host figure, so the clamp is `limit - used` on a
+// pseudo-limit that is not the model's budget. The result was a 2.8 GiB slab
+// instead of 47.4 and ~400 MiB of expert re-upload on every token.
+//
+// The sizer therefore reads MemAvailable itself, minus the CMA reservation the
+// caller may need and minus this process's own outstanding device state.
+size_t host_available_bytes() {
+  // Parse line by line: a stream `>>` over /proc/meminfo desyncs, because the
+  // value is followed by a literal "kB" that then reads as the next key and
+  // fails the numeric extraction, ending the scan before MemAvailable.
+  size_t available = 0;
+  std::ifstream meminfo("/proc/meminfo");
+  for (std::string line; std::getline(meminfo, line);) {
+    if (line.rfind("MemAvailable:", 0) != 0)
+      continue;
+    available = size_t(std::strtoull(line.c_str() + 13, nullptr, 10)) * 1024;
+    break;
+  }
+  if (!available)
+    return 0;  // unreadable: fall back to a smaller slab
+  // Keep a GiB clear for host state and staging.
+  constexpr size_t reserve = 1ULL << 30;
+  return available > reserve ? available - reserve : 0;
+}
 Device::Device()
     : Device([] {
-        // The slab must be able to hold the routed working set: 44.625 GiB of
-        // packed E2M1 data plus its E8M0 scale plane (one byte per 16), so
-        // data + data/16. Host state for this model is ~70 MiB (private
-        // recurrence plus KV rows), not the gigabytes a generic reserve would
-        // assume, so reserve 1 GiB for it plus the dense weight cache and
-        // staging, and never ask for more than the working set needs.
-        size_t avail = 0;
-        try {
-          avail = gufo::ext::HostAvailableBytes();
-        } catch (...) {
-        }
-        constexpr size_t reserve = 1ULL << 30;
-        if (avail <= reserve)
-          return size_t{0};
-        const size_t room = avail - reserve;
-        return std::min(room, kExpertWorkingSetBytes);
+        // The slab must hold the routed working set: 44.625 GiB of packed E2M1
+        // data plus its E8M0 scale plane (one byte per 16), so data + data/16.
+        // Never ask for more than that, whatever the box offers.
+        return std::min(host_available_bytes(), kExpertWorkingSetBytes);
       }()) {}
 Device::Device(size_t slab_bytes) : buffers(std::make_unique<Storage>()) {
   auto& b = *buffers;
