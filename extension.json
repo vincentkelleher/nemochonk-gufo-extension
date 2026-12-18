@@ -94,6 +94,14 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_gdpbreakdown": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
+  "nemochonk_recurrence": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
