@@ -11,8 +11,9 @@ import sys
 import time
 from pathlib import Path
 
-MODEL = Path.home() / "Inference/nemochunk/model"
-BIN = Path.home() / ("Inference/nemochunk/build/extensions/build/nemochonk_nano/build/nemochonk_host_test")
+if len(sys.argv) != 3:
+    sys.exit('usage: dual_disk_load.py MODEL_DIR NEMOCHONK_HOST_TEST')
+MODEL, BIN = map(Path, sys.argv[1:])
 SHARDS = [f"consolidated-0000{n}-of-00004.safetensors" for n in range(1, 5)]
 DEVS = {"nvme1n1": "primary /", "nvme0n1": "secondary /mnt/ai-secondary-dsk"}
 
@@ -32,13 +33,24 @@ for name in SHARDS:
 
 before = diskstats()
 t0 = time.monotonic()
-r = subprocess.run([str(BIN), str(MODEL), "dummy"], capture_output=True, text=True)
+proc = subprocess.Popen([str(BIN), str(MODEL), 'verify'], stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT, text=True)
+prev = before
+both = 0
+while True:
+    try:
+        output, _ = proc.communicate(timeout=0.1)
+        break
+    except subprocess.TimeoutExpired:
+        now = diskstats()
+        both += int(all(now[k] - prev[k] >= 1024**2 for k in DEVS))
+        prev = now
 wall = time.monotonic() - t0
 after = diskstats()
 
-print(r.stdout.strip() or r.stderr.strip()[-400:])
-if r.returncode != 0:
-    sys.exit(f"load failed rc={r.returncode}")
+print(output.strip())
+if proc.returncode != 0 or 'inventory: 60861' not in output:
+    sys.exit(f"load failed rc={proc.returncode}")
 total = 0
 for dev, label in DEVS.items():
     rb = after.get(dev, 0) - before.get(dev, 0)
@@ -48,5 +60,7 @@ print(f"total read: {total / 2**30:.2f} GiB in {wall:.1f}s "
       f"({total / wall / 2**30:.2f} GiB/s aggregate)")
 primary = after["nvme1n1"] - before["nvme1n1"]
 secondary = after["nvme0n1"] - before["nvme0n1"]
-assert primary > 30 * 2**30 and secondary > 15 * 2**30, "a disk was not read"
-print("BOTH DISKS READ: sharding balanced and effective")
+print(f'Overlapping ~100 ms samples with >=1 MiB read on both: {both}')
+if not both or min(primary, secondary) < 28 * 2**30 or abs(primary - secondary) > 0.02 * total:
+    sys.exit('balanced cold read not demonstrated; inspect placement, cache and other I/O')
+print('Both disks read concurrently within 2% of total bytes')
