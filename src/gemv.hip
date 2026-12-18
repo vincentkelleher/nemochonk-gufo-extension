@@ -481,13 +481,21 @@ struct Device::Storage {
   Vec run(const void* w, const uint8_t* scale, size_t rows, const Vec& v) {
     if (v.size() > 12288 || rows > 262144 || rows == 0)
       throw std::invalid_argument("invalid projection");
+    // Every projection is a full synchronous round trip: upload the activation,
+    // launch, wait for the result. Counting them is the only way to price the
+    // intercept, and this counter was never incremented before.
     x.upload(v.data(), v.size() * 4);
+    counters.h2d_calls += 1;
+    counters.h2d_bytes += v.size() * 4;
+    counters.launches += 1;
     mv<expert><<<unsigned(rows), 128>>>(w, scale, static_cast<float*>(x.p),
                                         static_cast<float*>(y.p),
                                         int(v.size()));
     check(hipGetLastError());
     Vec out(rows);
     check(hipMemcpy(out.data(), y.p, rows * 4, hipMemcpyDeviceToHost));
+    counters.d2h_calls += 1;
+    counters.d2h_bytes += rows * 4;
     return out;
   }
   // Returns the device address of an expert's packed matrix, whose E8M0 scale

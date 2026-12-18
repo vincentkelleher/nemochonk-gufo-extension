@@ -75,6 +75,11 @@ struct Engine {
   void preload_experts();
   Vec logits(const State&);
   Vec project(const std::string&, const Vec&);
+  // Same projection for a caller that already holds the block-quantized form of
+  // `x`. `quant` only rewrites its copy, and the GDP mixer projects one `x`
+  // through six matrices per layer, so the caller quantizes once per layer
+  // instead of six times.
+  Vec project(const std::string&, const Vec&, const Vec& quantized);
   Vec gdp(GDP&, const std::string&, const Vec&, size_t);
   Vec sparse(State&, int, const std::string&, const Vec&);
   Vec moe(const std::string&, const Vec&, const Vec&);

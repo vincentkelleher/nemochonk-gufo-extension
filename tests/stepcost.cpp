@@ -77,9 +77,9 @@ int main(int argc, char** argv) {
               step, step - accounted);
   const auto& k = e.gpu.counters();
   std::printf(
-      "counters: h2d %zu calls %.1f MiB  d2h %zu calls %.1f MiB  evictions "
-      "%zu\n",
-      k.h2d_calls, double(k.h2d_bytes) / (1 << 20), k.d2h_calls,
+      "counters: launches %zu  h2d %zu calls %.1f MiB  d2h %zu calls %.1f "
+      "MiB  evictions %zu\n",
+      k.launches, k.h2d_calls, double(k.h2d_bytes) / (1 << 20), k.d2h_calls,
       double(k.d2h_bytes) / (1 << 20), k.expert_evictions);
   std::printf("slab: capacity %.3f GiB  cached %.3f GiB\n",
               double(e.gpu.expert_slab_capacity()) / double(1ULL << 30),

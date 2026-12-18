@@ -105,6 +105,14 @@ const ValueTable kValues;
 inline float value_fast(uint8_t c) {
   return kValues.v[c];
 }
+// Silu(x) = x * sigmoid(x). Must stay as `x * sig(x)` with `sig` computing the
+// reciprocal first: rewriting it as `x / (1 + exp(-x))` is the same real number
+// but a different sequence of float operations, and it moved the trace by one
+// bit per value (measured: 1,048,577 bytes differ). The transcendentals in this
+// loop are therefore a fidelity trade, not a free optimisation.
+inline float silu(float x) {
+  return x * sig(x);
+}
 void put(Kv& row, int part, const float* src) {
   float s = power(src, 128);
   row.scale[part] = s;
@@ -185,15 +193,46 @@ Vec Engine::project(const Str& name, const Vec& x) {
       v = bf(v);
   return y;
 }
+Vec Engine::project(const Str& name, const Vec& x, const Vec& quantized) {
+  auto& t = weights.at(name + ".weight");
+  auto s = weights.tensors.find(name + ".qscale_weight");
+  if (t.cols != x.size() || t.bytes != 2 * t.rows * t.cols)
+    throw std::runtime_error("shape mismatch: " + name);
+  std::vector<float> owned;
+  const Vec* arg = &x;
+  if (s != weights.tensors.end()) {
+    if (quantized.size() == x.size()) {
+      arg = &quantized;
+    } else {
+      owned = quant(x);
+      arg = &owned;
+    }
+    auto y = gpu.dense(t.ptr, reinterpret_cast<const float*>(s->second.ptr),
+                       int(t.rows), *arg);
+    if (name != "output" && !name.ends_with(".gate"))
+      for (float& v : y)
+        v = bf(v);
+    return y;
+  }
+  auto y = gpu.dense(t.ptr, nullptr, int(t.rows), x);
+  if (name != "output" && !name.ends_with(".gate"))
+    for (float& v : y)
+      v = bf(v);
+  return y;
+}
 Vec Engine::logits(const State& st) {
   if (!st.p->position)
     throw std::runtime_error("empty frontier");
   return project("output", Vec(st.p->frontier, st.p->frontier + dim));
 }
 Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
-  auto q = project(p + "wq", x), k = project(p + "wk", x),
-       v = project(p + "wv", x), gate = project(p + "wo_gate", x);
-  auto decay = project(p + "w_decay", x), beta = project(p + "w_beta", x);
+  // Six of the seven GDP projections read the same `x`. Quantizing once here
+  // replaces six per-layer rebuilds of a 12 KiB block-quantized vector.
+  auto qx = quant(x);
+  auto q = project(p + "wq", x, qx), k = project(p + "wk", x, qx),
+       v = project(p + "wv", x, qx), gate = project(p + "wo_gate", x, qx);
+  auto decay = project(p + "w_decay", x, qx),
+       beta = project(p + "w_beta", x, qx);
   // These are constant for the whole model lifetime, but `load` expands them
   // from BF16 into a fresh Vec on every layer of every token: 67584 conv
   // elements plus A_log/dt_bias/o_norm per layer, 8.2 MiB of expansion per
@@ -213,14 +252,23 @@ Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
   const auto& w = c.w;
   size_t offset = 0;
   auto conv = [&](Vec& z, const Vec& f) {
-    for (size_t i = 0; i < z.size(); i++) {
-      float sum = z[i] * f[4 * i + 3];
-      for (int j = 0; j < 3; j++)
-        sum += unpack(state.conv[(pos + j) % 3][offset + i]) * f[4 * i + j];
-      state.conv[pos % 3][offset + i] = pack(z[i]);
-      z[i] = bf(sum * sig(sum));
+    const size_t n = z.size();
+    // Stage the three history rows once. The taps only depend on `i`, not on
+    // the loop order, so this is the same arithmetic with the ring indexing
+    // hoisted out of the inner body.
+    const uint16_t* h0 = state.conv[(pos) % 3];
+    const uint16_t* h1 = state.conv[(pos + 1) % 3];
+    const uint16_t* h2 = state.conv[(pos + 2) % 3];
+    uint16_t* out_row = state.conv[pos % 3];
+    for (size_t i = 0; i < n; i++) {
+      const float prev = unpack(h1[offset + i]);
+      const float sum =
+          z[i] * f[4 * i + 3] + unpack(h0[offset + i]) * f[4 * i] +
+          prev * f[4 * i + 1] + unpack(h2[offset + i]) * f[4 * i + 2];
+      out_row[offset + i] = pack(z[i]);
+      z[i] = bf(silu(sum));
     }
-    offset += z.size();
+    offset += n;
   };
   conv(q, c.fq);
   conv(k, c.fk);
