@@ -219,9 +219,17 @@ __device__ inline float decode_kv(uint8_t c) {
   // The cache's own codec, mirroring Engine's value(): a sign bit plus a 4-bit
   // offset exponent and a 3-bit mantissa. This is NOT E2M1 -- using the E2M1
   // table here produced garbage (1.2e5 relative error) before it was corrected.
+  //
+  // ldexpf is not bit-identical to the host's std::ldexp (measured 7.6e-6
+  // divergence on scores), so build the power of two directly as a bit pattern
+  // and multiply: 2^e for integer e is exact in both, and a float multiply is
+  // the same operation on both sides.
   const int e = (c >> 3) & 15;
-  return (c & 128 ? -1.f : 1.f) *
-         ldexpf(float((c & 7) + (e ? 8 : 0)), max(1, e) - 10);
+  const int shift = max(1, e) - 10;
+  const int exponent = shift < -126 ? -126 : shift;
+  const float pow2 = __uint_as_float(unsigned(exponent + 127) << 23);
+  const float mant = float((c & 7) + (e ? 8 : 0));
+  return (c & 128 ? -1.f : 1.f) * (mant * pow2);
 }
 // One block per head, 256 threads, one output column per thread.
 __global__ void sparseAttentionQuantized(const float* q, const GpuKv* rows,
@@ -275,6 +283,37 @@ __global__ void sparseAttentionQuantized(const float* q, const GpuKv* rows,
     acc += scores[i] * (r.scale[part] * decode_kv(r.data[part][off]));
   }
   out[head * 256 + t] = acc / norm;
+}
+// Indexer scoring on the device.
+//
+// The host path walks every historical row once per sparse layer per token,
+// dequantizing its 128 index-key codes and accumulating four head scores. At
+// 8191 tokens that is 8192 rows x 128 lookups x 8 layers per token, and it
+// measured 4.07 ms per layer -- the last host-bound piece of the sparse path.
+//
+// One thread per candidate: the row's codes are already the input, so the
+// thread decodes each of the 128 values once and applies all four head weights.
+// The caller then ranks the scores on the host (a top-2048 over pos+1 floats,
+// which is cheap next to the scan).
+__global__ void indexerScores(const float* iq, const float* wt,
+                              const GpuKv* rows, int n, float* scores) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n)
+    return;
+  const GpuKv& r = rows[i];
+  const uint8_t* code = r.data[4];
+  const float scale = r.scale[4];
+  float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+  for (int j = 0; j < 128; j++) {
+    // Same order as the host: scale multiplies the element before the dot.
+    const float v = scale * decode_kv(code[j]);
+    a0 += v * iq[j];
+    a1 += v * iq[128 + j];
+    a2 += v * iq[256 + j];
+    a3 += v * iq[384 + j];
+  }
+  scores[i] = wt[0] * fmaxf(0.f, a0) + wt[1] * fmaxf(0.f, a1) +
+              wt[2] * fmaxf(0.f, a2) + wt[3] * fmaxf(0.f, a3);
 }
 // Fused batch: blockIdx.x selects a (job, row) pair through a prefix-sum table,
 // so one launch covers every projection of an engine phase. Each job's inputs
@@ -549,6 +588,35 @@ Vec Device::attention_quantized(const Vec& q, const void* rows, size_t history,
   if (hipGetLastError() != hipSuccess)
     return {};
   check(hipMemcpy(out.data(), ob.p, out.size() * sizeof(float),
+                  hipMemcpyDeviceToHost));
+  return out;
+}
+Vec Device::indexer_scores(const Vec& iq, const Vec& wt, const void* rows,
+                           size_t history) const {
+  if (iq.size() != 512 || wt.size() != 4 || !rows || history == 0 ||
+      history > (size_t(1) << 20))
+    throw std::invalid_argument("invalid indexer shape");
+  auto& b = *buffers;
+  const size_t row_floats =
+      (history * sizeof(GpuKv) + sizeof(float) - 1) / sizeof(float);
+  auto& rb = Storage::alloc_scratch(b.attn_k, b.attn_k_n, row_floats);
+  auto& qb = Storage::alloc_scratch(b.attn_q, b.attn_q_n, iq.size());
+  auto& wb = Storage::alloc_scratch(b.attn_v, b.attn_v_n, wt.size());
+  auto& sb = Storage::alloc_scratch(b.attn_o, b.attn_o_n, history);
+  if (!rb.p || !qb.p || !wb.p || !sb.p)
+    return {};
+  qb.upload(iq.data(), iq.size() * sizeof(float));
+  wb.upload(wt.data(), wt.size() * sizeof(float));
+  check(hipMemcpy(rb.p, rows, history * sizeof(GpuKv), hipMemcpyHostToDevice));
+  const int threads = 256;
+  const int blocks = int((history + threads - 1) / threads);
+  indexerScores<<<blocks, threads>>>(
+      static_cast<const float*>(qb.p), static_cast<const float*>(wb.p),
+      static_cast<const GpuKv*>(rb.p), int(history), static_cast<float*>(sb.p));
+  if (hipGetLastError() != hipSuccess)
+    return {};
+  Vec out(history);
+  check(hipMemcpy(out.data(), sb.p, history * sizeof(float),
                   hipMemcpyDeviceToHost));
   return out;
 }

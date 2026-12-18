@@ -39,7 +39,12 @@ if(TARGET gufo_nemochonk_hip AND NEMOCHONK_OPT3 AND NOT MSVC)
     $<$<COMPILE_LANGUAGE:CXX>:-O3>)
 endif()
 if(TARGET gufo_nemochonk_hip)
-  gufo_extension_hip_sources(gufo_nemochonk_hip SOURCES src/gemv.hip OPTIONS -O3)
+  # -ffp-contract=off matches the host build, which the extension's CMake sets
+  # globally. Without it the device compiler fuses `a += v * w` into an FMA and
+  # the indexer scores diverge by one ulp (7.6e-6 = 2^-17) from the host, so a
+  # kernel that ought to be bit-identical is not.
+  gufo_extension_hip_sources(gufo_nemochonk_hip SOURCES src/gemv.hip
+    OPTIONS -O3 -ffp-contract=off)
 endif()
 gufo_extension_target(NAME nemochonk_forward_test SOURCES tests/forward.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
@@ -94,6 +99,8 @@ endif()
 gufo_extension_target(NAME nemochonk_attnparity SOURCES tests/attnparity.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_quantattn SOURCES tests/quantattn.cpp
+  LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
+gufo_extension_target(NAME nemochonk_indexer SOURCES tests/indexer.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)
 gufo_extension_target(NAME nemochonk_bwbench SOURCES tests/bwbench.cpp
   LINK_LIBRARIES gufo_nemochonk_hip gufo_nemochonk gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip)

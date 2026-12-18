@@ -58,6 +58,12 @@ struct Device {
   // them; the kernel needs the whole table because ids index into it.
   Vec attention_quantized(const Vec& q, const void* rows, size_t history,
                           const int* ids, size_t n) const;
+  // Indexer scoring over every historical row. `rows` is `history` rows in the
+  // cache layout, `iq` is 512 floats (four 128-wide query heads) and `wt` is
+  // the four learned head weights. Returns `history` scores, or empty on
+  // failure.
+  Vec indexer_scores(const Vec& iq, const Vec& wt, const void* rows,
+                     size_t history) const;
   ~Device();
   // Single GEMV. Dense weights are pre-scaled on first use; expert weights are
   // copied once into a device slab and reused until the slab is full.
