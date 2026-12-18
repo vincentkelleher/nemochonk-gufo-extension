@@ -301,9 +301,10 @@ __global__ void mv_tokens(const void* w, const uint8_t* scale, const float* x,
 // in the original order, so the result is bit-identical to `mv4`; the win is
 // that the global fetch is 8x wider.
 constexpr int kStageRows = 4;
-// 3072 BF16 per row; the widest projection in this model has cols = 3072, so
-// kStageRows rows need 24 KiB of LDS against the 64 KiB gfx1151 provides.
-constexpr int kStageMaxCols = 3072;
+// 4096 BF16 per row; the widest dense projection in this model has
+// cols = 4096 (shared_experts.w2 and sparse wo, both 3072 x 4096), so
+// kStageRows rows need 32 KiB of LDS against the 64 KiB gfx1151 provides.
+constexpr int kStageMaxCols = 4096;
 
 __global__ void mv_stage(const void* w, const float* x, float* y, int cols,
                          int rows) {
