@@ -169,12 +169,25 @@ Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
   auto q = project(p + "wq", x), k = project(p + "wk", x),
        v = project(p + "wv", x), gate = project(p + "wo_gate", x);
   auto decay = project(p + "w_decay", x), beta = project(p + "w_beta", x);
-  auto a = load(weights.at(p + "decay.A_log"), 24),
-       bias = load(weights.at(p + "decay.dt_bias"), 24),
-       w = load(weights.at(p + "o_norm.weight"), 1536);
+  // These are constant for the whole model lifetime, but `load` expands them
+  // from BF16 into a fresh Vec on every layer of every token: 67584 conv
+  // elements plus A_log/dt_bias/o_norm per layer, 8.2 MiB of expansion per
+  // token across 32 layers. Cache them once, keyed by projection prefix.
+  auto& c = gdp_const[p];
+  if (!c.ready) {
+    c.a = load(weights.at(p + "decay.A_log"), 24);
+    c.bias = load(weights.at(p + "decay.dt_bias"), 24);
+    c.w = load(weights.at(p + "o_norm.weight"), 1536);
+    c.fq = load(weights.at(p + "q_conv1d.weight"), 3072 * 4);
+    c.fk = load(weights.at(p + "k_conv1d.weight"), 9216 * 4);
+    c.fv = load(weights.at(p + "v_conv1d.weight"), 4608 * 4);
+    c.ready = true;
+  }
+  const auto& a = c.a;
+  const auto& bias = c.bias;
+  const auto& w = c.w;
   size_t offset = 0;
-  auto conv = [&](Vec& z, const Str& name) {
-    auto f = load(weights.at(p + name + "_conv1d.weight"), z.size() * 4);
+  auto conv = [&](Vec& z, const Vec& f) {
     for (size_t i = 0; i < z.size(); i++) {
       float sum = z[i] * f[4 * i + 3];
       for (int j = 0; j < 3; j++)
@@ -184,9 +197,9 @@ Vec Engine::gdp(GDP& state, const Str& p, const Vec& x, size_t pos) {
     }
     offset += z.size();
   };
-  conv(q, "q");
-  conv(k, "k");
-  conv(v, "v");
+  conv(q, c.fq);
+  conv(k, c.fk);
+  conv(v, c.fv);
   Vec out(1536);
   for (int h = 0; h < 24; h++) {
     float d = decay[h] + bias[h];
@@ -301,17 +314,21 @@ Vec Engine::sparse(State& st, int layer, const Str& p, const Vec& x) {
   // while shipping 1.29 MiB of codes instead of 4.00 MiB of floats, with parity
   // 1.5e-5 against the host gather (tests/quantattn.cpp).
   if (gpu_attention) {
+    // Reuse the per-layer staged table the indexer already maintains. Building
+    // a fresh `std::vector<Kv>` of the whole history here (as an earlier
+    // version did) copies 8192 x 660 B per layer per token and dominated the
+    // token: 3.8 s/token at 2100 depth once both GPU paths were enabled
+    // together.
     std::vector<int> sel(ids.begin(), ids.end());
-    // Row table for this layer: rows[i] is the same Kv the gather above reads.
-    std::vector<Kv> table(st.rows.size());
-    for (size_t i = 0; i < st.rows.size(); i++)
-      table[i] = st.rows[i].layers[layer];
-    auto device = gpu.attention_quantized(q, table.data(), table.size(),
-                                          sel.data(), sel.size());
-    if (device.size() == out.size()) {
-      for (size_t i = 0; i < out.size(); i++)
-        out[i] = bf(device[i]);
-      return project(p + "wo", out);
+    const auto& table = indexer_rows[layer];
+    if (table.size() >= pos + 1) {
+      auto device = gpu.attention_quantized(q, table.data(), table.size(),
+                                            sel.data(), sel.size());
+      if (device.size() == out.size()) {
+        for (size_t i = 0; i < out.size(); i++)
+          out[i] = bf(device[i]);
+        return project(p + "wo", out);
+      }
     }
   }
   for (int h = 0; h < 16; h++) {

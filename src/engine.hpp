@@ -41,6 +41,14 @@ struct Engine {
   // layers, so a layer's keys are not contiguous and must be gathered.
   std::array<std::vector<Kv>, 8> indexer_rows;
   std::array<size_t, 8> indexer_valid{};
+  // GDP layer constants expanded once from BF16 instead of per layer per token:
+  // decay.A_log, decay.dt_bias, o_norm and the three conv1d filters. Keyed by
+  // the projection prefix because the layer numbers are not contiguous.
+  struct GdpConst {
+    Vec a, bias, w, fq, fk, fv;
+    bool ready = false;
+  };
+  std::unordered_map<std::string, GdpConst> gdp_const;
   std::vector<Block> blocks = compile(pattern);
   explicit Engine(const Path& root) : weights(root) {}
   void step(State&, uint32_t, const std::function<bool()>&);
