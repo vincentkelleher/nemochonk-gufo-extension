@@ -82,6 +82,10 @@
    "role": "test",
    "requires": ["testing", "hip"]
   },
+  "nemochonk_moebreakdown": {
+   "role": "test",
+   "requires": ["testing", "hip"]
+  },
   "nemochonk_bwbench": {
    "role": "test",
    "requires": [
