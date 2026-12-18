@@ -30,6 +30,8 @@ class Runner final : public g::TextModelRunner {
 public:
   Runner(const Path& p, size_t n, bool grouped)
       : cap(n), tokenizer(p), model(p) {
+    // Grouped expert dispatch: bit-identical to scalar, and the only path that
+    // keeps all ten routed experts on the device (see BANDWIDTH-AUDIT.md).
     model.grouped_experts = grouped;
     // Fill the expert slab while the checkpoint is still in page cache from
     // verification. Doing it here costs one sequential pass at load; leaving it
@@ -74,6 +76,10 @@ public:
   std::vector<g::TextExecutionPlan> SupportedPlans() const override {
     return {{g::TextExecutionPlanKind::kSerial, 1}};
   }
+  const Engine& engine() const { return model; }
+  // Opt-in fast sparse attention (see `create`). Tolerance-gated, not
+  // bit-identical; the host path stays the default and the fallback.
+  void set_gpu_attention() const { model.gpu_attention = true; }
   // Gufo 0.3.67 requires a '<' in parser markers. Translate only the
   // generated control ID, never prompt text or raw decoded vocabulary.
   std::string ToolDialectId() const override { return "nemochonk"; }
@@ -213,11 +219,29 @@ std::shared_ptr<g::TextModelRunner> create(const g::TextRunnerOptions& o,
       throw std::invalid_argument("NemoChonk supports AR text only");
     if (o.max_context > maxctx)
       throw std::invalid_argument("NemoChonk experimental context limit: 8192");
+    // Grouped expert dispatch is bit-identical to the scalar path
+    // (`nemochonk_routed_test`: full prompt state, KV rows and logits match the
+    // scalar engine byte for byte) and measured ~41% faster at depth with the
+    // GPU attention path. It is therefore the default; pass
+    // `--nano-grouped-experts=false` to fall back to the scalar experts.
     const auto* grouped =
         g::FindOption<bool>(o.provider_options, "--nano-grouped-experts");
-    return std::make_shared<Runner>(o.model_path,
-                                    o.max_context ? o.max_context : maxctx,
-                                    grouped && *grouped);
+    // Device sparse attention is faster but NOT bit-identical (device expf
+    // differs from libm by up to 1.4e-3 relative; `nemochonk_attnparity` and
+    // `nemochonk_quantattn` gate it on tolerance, not identity). It stays
+    // opt-in until a numerics qualification lands.
+    const auto* attention =
+        g::FindOption<bool>(o.provider_options, "--nano-gpu-attention");
+    auto runner = std::make_shared<Runner>(
+        o.model_path, o.max_context ? o.max_context : maxctx,
+        grouped ? *grouped : true);
+    if (attention && *attention) {
+      // Qualify the numerics before trusting the fast attention path in
+      // serving: tolerance-gated parity tests, then a greedy token match.
+      // Leaving it unset keeps the exact host path.
+      runner->set_gpu_attention();
+    }
+    return runner;
   } catch (const std::exception& e) {
     if (err)
       *err = e.what();
