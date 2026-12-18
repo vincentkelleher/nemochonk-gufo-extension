@@ -218,6 +218,9 @@ template<bool expert>
 __global__ void mv_tokens(const void* w, const uint8_t* scale, const float* x,
                           float* y, int cols, int rows, int tokens) {
   __shared__ float partial[128 * kTokenGroup];
+  // 3072 BF16 = 6 KiB; the widest projection in this model is 3072 wide. Kept
+  // as a literal because `kStageMaxCols` is declared below, after `mv_stage`.
+  __shared__ uint16_t tstage[3072];
   const int t = threadIdx.x;
   float sum[kTokenGroup];
 #pragma unroll
@@ -241,9 +244,19 @@ __global__ void mv_tokens(const void* w, const uint8_t* scale, const float* x,
         }
       }
     } else {
+      // Stage this row into LDS with 128-bit loads, then sum with the original
+      // stride. `mv_tokens` is the prefill path and shares the dense GEMV's
+      // shape, so it gets the same treatment as `mv_stage`: same arithmetic,
+      // wider fetch, bit-identical for the same reason.
+      const auto* src = reinterpret_cast<const uint4*>(
+          static_cast<const uint16_t*>(w) + size_t(row) * cols);
+      auto* dst = reinterpret_cast<uint4*>(tstage);
+      const int groups = cols / 8;
+      for (int g = t; g < groups; g += 128)
+        dst[g] = src[g];
+      __syncthreads();
       for (int i = t; i < cols; i += 128) {
-        const float val = __uint_as_float(
-            unsigned(static_cast<const uint16_t*>(w)[row * cols + i]) << 16);
+        const float val = __uint_as_float(unsigned(tstage[i]) << 16);
 #pragma unroll
         for (int j = 0; j < kTokenGroup; j++)
           if (j < tokens)
